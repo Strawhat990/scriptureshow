@@ -1,0 +1,34 @@
+node_modules/
+dist/
+out/
+release/
+*.log
+.DS_Store
+Thumbs.db
+# Native build outputs
+native/ndi-bridge/bin/
+native/ndi-bridge/obj/
+resources/ndi-bridge/*.pdb
+*.blockmap
+latest.yml
+# Python venv & caches
+python/voice-worker/.venv/
+python/voice-worker/__pycache__/
+**/__pycache__/
+*.pyc
+# Large downloaded AI weights & user runtime data
+models/
+*.gguf
+*.safetensors
+*.onnx
+*.bin
+*.pth
+user-data/
+*.bib
+*.vdb
+*.mdw
+Processing.NDI.Lib*.dll
+# Temporary scratch / secrets
+.env
+.env.*
+*.local

@@ -1,0 +1,32 @@
+/* Dedicated transparent stylesheet for output.html (NDI 6 / PNG / Physical Output) */
+@font-face {
+  font-family: "Noto Sans Tamil";
+  src: url("../assets/fonts/NotoSansTamil.ttf") format("truetype");
+  font-weight: 100 900;
+  font-display: block;
+}
+@font-face {
+  font-family: "Noto Serif Tamil";
+  src: url("../assets/fonts/NotoSerifTamil.ttf") format("truetype");
+  font-weight: 100 900;
+  font-display: block;
+}
+
+* { box-sizing: border-box; }
+
+html, body, #root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent !important;
+  font-family: "Noto Sans Tamil", "Segoe UI", Tahoma, sans-serif;
+  user-select: none;
+}
+
+@keyframes bs-grad-shift {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}

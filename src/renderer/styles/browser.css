@@ -1,0 +1,195 @@
+/* Classic BibleShow 5.4 Photo-Matched White Chapter Browser */
+.bs-browser {
+  background: #ffffff;
+  font-family: var(--brw-font, "Noto Sans Tamil", "Trebuchet MS", "Segoe UI", sans-serif);
+  font-size: var(--brw-size, 15px);
+  color: #1e293b;
+}
+body.bs-night .bs-browser {
+  background: #0e1625;
+  color: #e2e8f0;
+}
+
+.bs-browser table.txtbib {
+  width: 100%;
+  border-collapse: collapse;
+  border: 0;
+}
+
+.bs-browser table.txtbib tr.bibrow td {
+  border-bottom: 1px solid #c5d6ea;
+  padding: 4px 7px;
+  vertical-align: top;
+}
+body.bs-night .bs-browser table.txtbib tr.bibrow td {
+  border-bottom: 1px solid #2b3e5d;
+}
+
+.bs-browser table.txtbib tr.bibrow:hover {
+  background: #f0f7ff;
+}
+body.bs-night .bs-browser table.txtbib tr.bibrow:hover {
+  background: #17233a;
+}
+
+.bs-browser table.txtbib td.col1 {
+  text-align: center;
+  border-right: 1px dotted #9cb4cf;
+  width: 66px;
+  white-space: nowrap;
+  vertical-align: middle;
+  padding: 4px 5px;
+}
+
+.bs-browser table.txtbib tr.prvrow {
+  background: #e3fae3;
+}
+.bs-browser table.txtbib tr.prvrow td {
+  border-top: 1px solid #8fd194;
+  border-bottom: 1px solid #8fd194;
+}
+body.bs-night .bs-browser table.txtbib tr.prvrow {
+  background: #094518;
+  color: #ffffff;
+}
+
+.bs-browser table.txtbib tr.shwrow {
+  background: #fff3c4;
+}
+.bs-browser table.txtbib tr.shwrow td {
+  border-top: 1px solid #dfb744;
+  border-bottom: 1px solid #dfb744;
+}
+body.bs-night .bs-browser table.txtbib tr.shwrow {
+  background: #6b5200;
+  color: #ffffff;
+}
+
+.bs-browser table.txtbib tr.plyrow {
+  background: #fae0fa;
+}
+body.bs-night .bs-browser table.txtbib tr.plyrow {
+  background: #580b58;
+  color: #ffffff;
+}
+
+.bs-browser table.txtbib tr.frzrow {
+  background: #d8f4fc;
+}
+body.bs-night .bs-browser table.txtbib tr.frzrow {
+  background: #055e73;
+  color: #ffffff;
+}
+
+.bs-browser span.nrver {
+  display: inline-block;
+  font-weight: 700;
+  color: #0e6b7a;
+  font-size: 92%;
+  letter-spacing: 0.2px;
+}
+body.bs-night .bs-browser span.nrver {
+  color: #67e8f9;
+}
+
+.bs-browser span.txtver {
+  color: #8b1e1e;
+  line-height: 1.38;
+  font-weight: 400;
+}
+body.bs-night .bs-browser span.txtver {
+  color: #f8fafc;
+}
+
+.bs-browser span.Isus {
+  color: #c81e1e;
+  font-weight: 600;
+}
+body.bs-night .bs-browser span.Isus {
+  color: #fca5a5;
+}
+
+.bs-browser span.wrd {
+  background: #fef08a;
+  color: #111827;
+  font-weight: 700;
+  padding: 0 2px;
+  border-radius: 2px;
+}
+
+.bs-browser .row-acts {
+  display: flex;
+  gap: 2px;
+  margin-top: 4px;
+  justify-content: center;
+}
+
+.bs-browser .row-acts button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 20px;
+  padding: 0 5px;
+  font-size: 11px;
+  font-weight: 700;
+  border: 1px solid #8ea7c4;
+  border-radius: 3px;
+  cursor: pointer;
+  background: linear-gradient(180deg, #fcfdff 0%, #dde6f2 100%);
+  color: #1f2937;
+}
+.bs-browser .row-acts button:hover {
+  border-color: #2563eb;
+  background: linear-gradient(180deg, #ffffff 0%, #cbe1fb 100%);
+}
+.bs-browser .row-acts button.shwbut {
+  color: #cc1818;
+  font-size: 12px;
+}
+
+/* Signature BibleShow inline Chapters / Verses quick-jump grids below verses */
+.bs-quick-jump {
+  padding: 5px 8px 6px;
+  border-top: 1px solid #9ab8dc;
+  background: #f9fcff;
+  font-size: 11.5px;
+  line-height: 1.5;
+  flex-shrink: 0;
+  max-height: 122px;
+  overflow-y: auto;
+}
+body.bs-night .bs-quick-jump {
+  background: #0e1625;
+  border-top: 1px solid #2b3e5d;
+}
+.bs-jump-label {
+  font-weight: 700;
+  color: #0b1c38;
+  margin-right: 6px;
+}
+body.bs-night .bs-jump-label { color: #e2e8f0; }
+
+.bs-jump-num {
+  display: inline-block;
+  padding: 0 4px;
+  margin-right: 2px;
+  border: none;
+  background: transparent;
+  color: #113e9c;
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: 2px;
+}
+.bs-jump-num:hover {
+  background: #dbeafe;
+  text-decoration: underline;
+}
+.bs-jump-num.active {
+  background: #3399ff;
+  color: #ffffff;
+}
+body.bs-night .bs-jump-num { color: #93c5fd; }
+body.bs-night .bs-jump-num.active { background: #2563eb; color: #fff; }

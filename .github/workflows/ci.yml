@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      - name: Build NDI 6 sidecar (NdiBridge.exe)
+        run: npm run build:ndi
+
+      - name: Syntax-check Python voice worker
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem python/voice-worker -Recurse -Filter "*.py" | Where-Object { $_.FullName -notlike "*\.venv*" }
+          python -m py_compile ($files.FullName)
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build Electron bundles
+        run: npm run build

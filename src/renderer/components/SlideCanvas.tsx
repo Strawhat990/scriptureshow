@@ -1,0 +1,577 @@
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { BoxPlateStyle, BoxRect, SlidePayload, TextStyle, ThemeConfig } from '@shared/types'
+import { argbToCss, computeThemeBoxes } from '@shared/defaults'
+import { parseWordsOfChrist } from '@shared/textFormatter'
+
+interface SlideCanvasProps {
+  slide: SlidePayload
+  editableLayout?: boolean
+  onChangeBoxes?: (refBox: BoxRect, verseBox: BoxRect) => void
+  ndiFrameDataUrl?: string | null
+  scaleToFit?: boolean
+}
+
+export function textStyleCss(st: TextStyle, scale = 1): React.CSSProperties {
+  const rad = ((st.shadowAngle || 135) * Math.PI) / 180
+  const sx = Math.cos(rad) * (st.shadowDepth || 0) * scale
+  const sy = Math.sin(rad) * (st.shadowDepth || 0) * scale
+  const shadows: string[] = []
+  if (st.shadowDepth > 0) {
+    shadows.push(`${sx.toFixed(1)}px ${sy.toFixed(1)}px ${(st.shadowDepth * 1.2 * scale).toFixed(1)}px ${argbToCss(st.shadowColor)}`)
+  }
+  if (st.glowRadius > 0) {
+    shadows.push(`0 0 ${(st.glowRadius * scale).toFixed(1)}px ${argbToCss(st.glowColor)}`)
+  }
+  const wLower = (st.fontWeight || 'Bold').toLowerCase()
+  const weight =
+    wLower === 'normal' ? 400 : wLower === 'medium' ? 500 : wLower === 'semibold' ? 600 : wLower === 'extrabold' ? 800 : wLower === 'black' ? 900 : 700
+  return {
+    fontFamily: st.fontFamily || '"Noto Sans Tamil", "Segoe UI", sans-serif',
+    fontWeight: weight,
+    fontStyle: st.fontStyle === 'Normal' ? 'normal' : (st.fontStyle.toLowerCase() as 'italic' | 'oblique'),
+    fontStretch: (st.fontStretch || 'Normal').toLowerCase(),
+    color: argbToCss(st.color),
+    textAlign: (st.alignH || 'Center').toLowerCase() as React.CSSProperties['textAlign'],
+    textDecoration: st.decoration === 'None' ? 'none' : st.decoration === 'LineThrough' ? 'line-through' : st.decoration.toLowerCase(),
+    textShadow: shadows.join(', ') || undefined,
+    WebkitTextStroke: st.outlineThick > 0 ? `${(st.outlineThick * scale).toFixed(2)}px ${argbToCss(st.outlineColor)}` : undefined,
+    paintOrder: 'stroke fill',
+    lineHeight: 1.22,
+    whiteSpace: 'pre-wrap',
+    wordBreak: 'break-word'
+  }
+}
+
+function buildFilterCss(theme: ThemeConfig): string {
+  const e = theme.enhance
+  const fx = theme.effects
+  const parts: string[] = []
+  const b = 1 + e.brightness / 100
+  const c = 1 + e.contrast / 100
+  const s = 1 + e.saturation / 100
+  if (e.brightness !== 0) parts.push(`brightness(${Math.max(0, b).toFixed(2)})`)
+  if (e.contrast !== 0) parts.push(`contrast(${Math.max(0, c).toFixed(2)})`)
+  if (e.saturation !== 0) parts.push(`saturate(${Math.max(0, s).toFixed(2)})`)
+  if (e.gamma !== 0) parts.push(`brightness(${Math.max(0.2, 1 + e.gamma / 200).toFixed(2)})`)
+  if (fx.blur > 0) parts.push(`blur(${(fx.blur * 0.25).toFixed(1)}px)`)
+  if (fx.sketch > 0) parts.push(`grayscale(${Math.min(1, fx.sketch / 100).toFixed(2)}) contrast(${(1 + fx.sketch / 50).toFixed(2)})`)
+  return parts.join(' ') || 'none'
+}
+
+function plateCss(plate?: BoxPlateStyle, fallbackPadX = 20, fallbackPadY = 0): React.CSSProperties {
+  if (!plate) {
+    return { padding: `${fallbackPadY}px ${fallbackPadX}px` }
+  }
+  return {
+    background: plate.background || undefined,
+    borderRadius: plate.borderRadius > 0 ? `${plate.borderRadius}px` : undefined,
+    border: plate.borderThick > 0 ? `${plate.borderThick}px solid ${argbToCss(plate.borderColor)}` : undefined,
+    padding: `${plate.paddingY}px ${plate.paddingX}px`
+  }
+}
+
+function toMediaSrc(url?: string, fallbackPath?: string): string {
+  if (url) return url
+  if (!fallbackPath) return ''
+  if (fallbackPath.startsWith('http://') || fallbackPath.startsWith('https://')) return fallbackPath
+  return ''
+}
+
+function highlightMatches(text: string, highlight: string, highlightCss: string): React.ReactNode {
+  if (!highlight || !highlight.trim()) return text
+  const escaped = highlight.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const parts = text.split(new RegExp(`(${escaped})`, 'gi'))
+  return parts.map((p, i) =>
+    p.toLowerCase() === highlight.trim().toLowerCase() ? (
+      <span key={i} style={{ background: highlightCss, borderRadius: 4, padding: '0 4px' }}>{p}</span>
+    ) : (
+      <React.Fragment key={i}>{p}</React.Fragment>
+    )
+  )
+}
+
+function AutoFitText({
+  text,
+  maxSize,
+  style,
+  wocStyle,
+  showWoC,
+  highlightText,
+  highlightColor,
+  endHyphen
+}: {
+  text: string
+  maxSize: number
+  style: TextStyle
+  wocStyle?: ThemeConfig['wocStyle']
+  showWoC?: boolean
+  highlightText?: string
+  highlightColor?: string
+  endHyphen?: boolean
+}): React.JSX.Element {
+  const boxRef = useRef<HTMLDivElement | null>(null)
+  const innerRef = useRef<HTMLDivElement | null>(null)
+  const [fontSize, setFontSize] = useState(maxSize)
+  const [boxVersion, setBoxVersion] = useState(0)
+
+  useEffect(() => {
+    const box = boxRef.current
+    if (!box) return
+    const ro = new ResizeObserver(() => setBoxVersion((v) => v + 1))
+    ro.observe(box)
+    let alive = true
+    if (document.fonts && document.fonts.ready) {
+      void document.fonts.ready.then(() => { if (alive) setBoxVersion((v) => v + 1) })
+    }
+    return () => {
+      alive = false
+      ro.disconnect()
+    }
+  }, [])
+
+  useEffect(() => {
+    const box = boxRef.current
+    const inner = innerRef.current
+    if (!box || !inner || box.clientWidth <= 0 || box.clientHeight <= 0) return
+    let hi = Math.max(12, maxSize)
+    const loStart = 10
+    let lo = loStart
+    inner.style.fontSize = `${hi}px`
+    if (inner.scrollHeight <= box.clientHeight && inner.scrollWidth <= box.clientWidth) {
+      setFontSize(hi)
+      return
+    }
+    let best = loStart
+    while (lo <= hi) {
+      const mid = Math.floor((lo + hi) / 2)
+      inner.style.fontSize = `${mid}px`
+      if (inner.scrollHeight <= box.clientHeight && inner.scrollWidth <= box.clientWidth) {
+        best = mid
+        lo = mid + 1
+      } else {
+        hi = mid - 1
+      }
+    }
+    setFontSize(best)
+  }, [
+    text,
+    maxSize,
+    style.fontFamily,
+    style.fontWeight,
+    style.fontStyle,
+    style.fontStretch,
+    style.outlineThick,
+    style.decoration,
+    style.alignH,
+    style.alignV,
+    endHyphen,
+    boxVersion
+  ])
+
+  const justify = style.alignH === 'Left' ? 'flex-start' : style.alignH === 'Right' ? 'flex-end' : 'center'
+  const align = style.alignV === 'Top' ? 'flex-start' : style.alignV === 'Bottom' ? 'flex-end' : 'center'
+  const segments = useMemo(() => (showWoC ? parseWordsOfChrist(text) : [{ text, isWoC: false }]), [text, showWoC])
+  const hlCss = argbToCss(highlightColor || '#5500FF00')
+
+  return (
+    <div
+      ref={boxRef}
+      style={{
+        width: '100%',
+        height: '100%',
+        display: 'flex',
+        justifyContent: justify,
+        alignItems: align,
+        overflow: 'hidden'
+      }}
+    >
+      <div
+        ref={innerRef}
+        style={{
+          ...textStyleCss(style),
+          fontSize: `${fontSize}px`,
+          maxWidth: '100%',
+          hyphens: endHyphen ? 'none' : 'manual'
+        }}
+      >
+        {segments.map((seg, idx) =>
+          seg.isWoC && wocStyle ? (
+            <span
+              key={idx}
+              style={{
+                fontWeight: wocStyle.fontWeight.toLowerCase(),
+                fontStyle: wocStyle.fontStyle === 'Normal' ? 'normal' : (wocStyle.fontStyle.toLowerCase() as 'italic' | 'oblique'),
+                textDecoration: wocStyle.decoration === 'None' ? undefined : wocStyle.decoration.toLowerCase(),
+                color: wocStyle.color ? argbToCss(wocStyle.color) : '#ff9999'
+              }}
+            >
+              {highlightMatches(seg.text, highlightText || '', hlCss)}
+            </span>
+          ) : (
+            <React.Fragment key={idx}>{highlightMatches(seg.text, highlightText || '', hlCss)}</React.Fragment>
+          )
+        )}
+      </div>
+    </div>
+  )
+}
+
+export function SlideCanvas({ slide, editableLayout, onChangeBoxes, ndiFrameDataUrl, scaleToFit = true }: SlideCanvasProps): React.JSX.Element {
+  const wrapRef = useRef<HTMLDivElement | null>(null)
+  const videoRef = useRef<HTMLVideoElement | null>(null)
+  const [scale, setScale] = useState(0.18)
+  const [animClass, setAnimClass] = useState('entered')
+  const [mediaErr, setMediaErr] = useState<string | null>(null)
+  const [draftBoxes, setDraftBoxes] = useState<{ refBox: BoxRect; verseBox: BoxRect } | null>(null)
+  const draftRef = useRef<{ refBox: BoxRect; verseBox: BoxRect } | null>(null)
+  const [drag, setDrag] = useState<{
+    target: 'ref' | 'verse'
+    mode: 'move' | 'resize'
+    startX: number
+    startY: number
+    orig: BoxRect
+    baseBoxes: { refBox: BoxRect; verseBox: BoxRect }
+  } | null>(null)
+
+  const th = slide.theme
+  const computedBoxes = computeThemeBoxes(th)
+  const boxes = draftBoxes ?? computedBoxes
+  const picSrc = toMediaSrc(th.bgPicUrl, th.bgPicPath)
+  const vidSrc = toMediaSrc(th.bgVidUrl, th.bgVidPath)
+
+  useEffect(() => {
+    setMediaErr(null)
+  }, [th.background, picSrc, vidSrc])
+
+  useEffect(() => {
+    if (videoRef.current) {
+      videoRef.current.playbackRate = Math.max(0.25, Math.min(4, th.bgVidSpeed || 1))
+    }
+  }, [th.bgVidSpeed, vidSrc])
+
+  useLayoutEffect(() => {
+    if (!scaleToFit) {
+      setScale(1)
+      return
+    }
+    const el = wrapRef.current
+    if (!el) return
+    const recalc = () => {
+      if (el.clientWidth <= 0 || el.clientHeight <= 0) return
+      const sx = el.clientWidth / 1920
+      const sy = el.clientHeight / 1080
+      setScale(Math.max(0.05, Math.min(sx, sy)))
+    }
+    recalc()
+    const ro = new ResizeObserver(recalc)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [scaleToFit])
+
+  useEffect(() => {
+    if (slide.transitionEffect && slide.transitionEffect !== 'None') {
+      setAnimClass('entering')
+      const t = requestAnimationFrame(() => setAnimClass('entered'))
+      return () => cancelAnimationFrame(t)
+    }
+    setAnimClass('entered')
+  }, [slide.timestamp, slide.transitionEffect])
+
+  // Drag/resize uses local draft state during mousemove; commits once on mouseup (zero IPC/disk thrash)
+  useEffect(() => {
+    if (!drag) return
+    const onMove = (e: MouseEvent) => {
+      const dxPct = ((e.clientX - drag.startX) / (1920 * scale)) * 100
+      const dyPct = ((e.clientY - drag.startY) / (1080 * scale)) * 100
+      const updated: BoxRect =
+        drag.mode === 'move'
+          ? {
+              ...drag.orig,
+              left: Math.max(0, Math.min(100 - drag.orig.width, drag.orig.left + dxPct)),
+              top: Math.max(0, Math.min(100 - drag.orig.height, drag.orig.top + dyPct))
+            }
+          : {
+              ...drag.orig,
+              width: Math.max(8, Math.min(100 - drag.orig.left, drag.orig.width + dxPct)),
+              height: Math.max(5, Math.min(100 - drag.orig.top, drag.orig.height + dyPct))
+            }
+      const next = drag.target === 'ref'
+        ? { refBox: updated, verseBox: drag.baseBoxes.verseBox }
+        : { refBox: drag.baseBoxes.refBox, verseBox: updated }
+      draftRef.current = next
+      setDraftBoxes(next)
+    }
+    const onUp = () => {
+      const committed = draftRef.current
+      draftRef.current = null
+      setDraftBoxes(null)
+      setDrag(null)
+      if (committed && onChangeBoxes) {
+        onChangeBoxes(committed.refBox, committed.verseBox)
+      }
+    }
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+    window.addEventListener('blur', onUp)
+    return () => {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+      window.removeEventListener('blur', onUp)
+    }
+  }, [drag, scale, onChangeBoxes])
+
+  const dur = Math.max(0.05, slide.transitionDuration || 0.35)
+  const hidden = !slide.visible
+  const bgOpacity = Math.max(0, Math.min(1, 1 - th.effects.transparency / 100))
+  const tintOverlay = `rgba(${Math.max(0, th.enhance.red * 2.55)}, ${Math.max(0, th.enhance.green * 2.55)}, ${Math.max(0, th.enhance.blue * 2.55)}, ${Math.min(0.45, Math.max(Math.abs(th.enhance.red), Math.abs(th.enhance.green), Math.abs(th.enhance.blue)) / 220)})`
+
+  // Transition transform & clip-path (incl. Wipe)
+  let trTransform = 'none'
+  let trFilter = 'none'
+  let trClipPath = 'inset(0 0% 0 0)'
+  if (animClass === 'entering') {
+    switch (slide.transitionEffect) {
+      case 'SlideLeft': trTransform = 'translateX(120px)'; break
+      case 'SlideRight': trTransform = 'translateX(-120px)'; break
+      case 'SlideUp': trTransform = 'translateY(80px)'; break
+      case 'SlideDown': trTransform = 'translateY(-80px)'; break
+      case 'Zoom': trTransform = 'scale(0.86)'; break
+      case 'Stretch': trTransform = 'scaleX(0.65) scaleY(1.1)'; break
+      case 'FlipX': trTransform = 'perspective(1200px) rotateX(60deg)'; break
+      case 'FlipY': trTransform = 'perspective(1200px) rotateY(60deg)'; break
+      case 'Ripple': trTransform = 'scale(1.08)'; break
+      case 'Blur': trFilter = 'blur(14px)'; break
+      case 'Wipe': trClipPath = 'inset(0 100% 0 0)'; break
+      default: break
+    }
+  }
+
+  const verseText = slide.scriptureLines.map((l) => l.text).join('\n')
+  const refPlateStyle = plateCss(th.refBoxStyle, 20, 0)
+  const versePlateStyle = plateCss(th.verseBoxStyle, 24, 0)
+
+  return (
+    <div
+      ref={wrapRef}
+      style={{
+        position: 'relative',
+        width: '100%',
+        height: '100%',
+        overflow: 'hidden',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        background: 'transparent'
+      }}
+    >
+      <div
+        style={{
+          width: 1920,
+          height: 1080,
+          transform: `scale(${scale})`,
+          transformOrigin: 'center center',
+          position: 'relative',
+          overflow: 'hidden',
+          border: th.bgBorderThick > 0 ? `${th.bgBorderThick}px solid ${argbToCss(th.bgBorderColor)}` : undefined,
+          borderRadius: th.bgBorderRadius > 0 ? `${th.bgBorderRadius}px` : undefined,
+          opacity: hidden ? 0 : animClass === 'entering' && slide.transitionEffect !== 'None' ? 0.15 : 1,
+          transition: `opacity ${dur}s ease, transform ${dur}s ease, filter ${dur}s ease`,
+          flexShrink: 0
+        }}
+      >
+        {/* Background Layer */}
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            opacity: bgOpacity,
+            filter: buildFilterCss(th),
+            background:
+              th.background === 'Color'
+                ? argbToCss(th.bgColor)
+                : th.background === 'Animation'
+                  ? `linear-gradient(125deg, ${argbToCss(th.bgAniColor1)}, ${argbToCss(th.bgAniColor2)}, ${argbToCss(th.bgAniColor3)}, ${argbToCss(th.bgAniColor4)})`
+                  : 'transparent',
+            backgroundSize: th.background === 'Animation' ? '300% 300%' : undefined,
+            animation: th.background === 'Animation' && th.bgAniSpeed > 0 ? `bs-grad-shift ${Math.max(3, 28 - th.bgAniSpeed)}s ease infinite` : undefined
+          }}
+        >
+          {th.background === 'Picture' && picSrc && (
+            <img
+              src={picSrc}
+              alt=""
+              onError={() => setMediaErr('Image failed to load')}
+              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+            />
+          )}
+          {th.background === 'Video' && vidSrc && (
+            <video
+              key={vidSrc}
+              ref={videoRef}
+              src={vidSrc}
+              autoPlay
+              loop
+              muted
+              playsInline
+              onLoadedMetadata={(e) => {
+                e.currentTarget.playbackRate = Math.max(0.25, Math.min(4, th.bgVidSpeed || 1))
+              }}
+              onError={() => setMediaErr('Video failed to play (try re-uploading to auto-transcode)')}
+              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+            />
+          )}
+          {th.background === 'NDI' && ndiFrameDataUrl && (
+            <img src={ndiFrameDataUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+          )}
+        </div>
+
+        {/* Media error badge (operator clarity) */}
+        {mediaErr && (
+          <div style={{ position: 'absolute', top: 20, right: 20, background: 'rgba(185,28,28,0.9)', color: '#fff', padding: '10px 18px', borderRadius: 10, fontSize: 24, fontWeight: 700, zIndex: 20 }}>
+            {mediaErr}
+          </div>
+        )}
+
+        {/* RGB Enhance Tint */}
+        {(th.enhance.red !== 0 || th.enhance.green !== 0 || th.enhance.blue !== 0) && (
+          <div style={{ position: 'absolute', inset: 0, background: tintOverlay, mixBlendMode: 'overlay', pointerEvents: 'none' }} />
+        )}
+
+        {/* Vignette Effect */}
+        {th.effects.vignette > 0 && (
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              pointerEvents: 'none',
+              background: `radial-gradient(ellipse at center, transparent ${Math.max(15, 70 - th.effects.vignette * 0.5)}%, rgba(0,0,0,${(th.effects.vignette / 100).toFixed(2)}) 100%)`
+            }}
+          />
+        )}
+
+        {/* Text Layer */}
+        {!slide.blankOnly && (
+          <div style={{ position: 'absolute', inset: 0, transform: trTransform, filter: trFilter, clipPath: trClipPath, transition: `transform ${dur}s ease, filter ${dur}s ease, clip-path ${dur}s ease` }}>
+            {/* Reference Box */}
+            {(slide.referenceText || editableLayout) && (
+              <div
+                onMouseDown={(e) => {
+                  if (!editableLayout) return
+                  e.stopPropagation()
+                  const base = { refBox: { ...boxes.refBox }, verseBox: { ...boxes.verseBox } }
+                  draftRef.current = base
+                  setDrag({ target: 'ref', mode: 'move', startX: e.clientX, startY: e.clientY, orig: { ...base.refBox }, baseBoxes: base })
+                }}
+                style={{
+                  position: 'absolute',
+                  left: `${boxes.refBox.left}%`,
+                  top: `${boxes.refBox.top}%`,
+                  width: `${boxes.refBox.width}%`,
+                  height: `${boxes.refBox.height}%`,
+                  ...refPlateStyle,
+                  border: editableLayout ? '3px dashed #38bdf8' : refPlateStyle.border,
+                  cursor: editableLayout ? 'move' : undefined
+                }}
+              >
+                <AutoFitText
+                  text={slide.referenceText || 'Reference'}
+                  maxSize={th.refStyle.maxSize}
+                  style={th.refStyle}
+                  endHyphen={slide.aspect.endHyphen}
+                />
+                {editableLayout && (
+                  <div
+                    onMouseDown={(e) => {
+                      e.stopPropagation()
+                      const base = { refBox: { ...boxes.refBox }, verseBox: { ...boxes.verseBox } }
+                      draftRef.current = base
+                      setDrag({ target: 'ref', mode: 'resize', startX: e.clientX, startY: e.clientY, orig: { ...base.refBox }, baseBoxes: base })
+                    }}
+                    style={{ position: 'absolute', right: -6, bottom: -6, width: 22, height: 22, background: '#38bdf8', cursor: 'nwse-resize', borderRadius: 4 }}
+                  />
+                )}
+              </div>
+            )}
+
+            {/* Verse Box */}
+            <div
+              onMouseDown={(e) => {
+                if (!editableLayout) return
+                e.stopPropagation()
+                const base = { refBox: { ...boxes.refBox }, verseBox: { ...boxes.verseBox } }
+                draftRef.current = base
+                setDrag({ target: 'verse', mode: 'move', startX: e.clientX, startY: e.clientY, orig: { ...base.verseBox }, baseBoxes: base })
+              }}
+              style={{
+                position: 'absolute',
+                left: `${boxes.verseBox.left}%`,
+                top: `${boxes.verseBox.top}%`,
+                width: `${boxes.verseBox.width}%`,
+                height: `${boxes.verseBox.height}%`,
+                ...versePlateStyle,
+                border: editableLayout ? '3px dashed #fbbf24' : versePlateStyle.border,
+                cursor: editableLayout ? 'move' : undefined
+              }}
+            >
+              <AutoFitText
+                text={verseText || (editableLayout ? 'Scripture Text' : '')}
+                maxSize={th.verseStyle.maxSize}
+                style={th.verseStyle}
+                wocStyle={th.wocStyle}
+                showWoC={slide.aspect.wordsOfChrist}
+                highlightText={slide.highlightText}
+                highlightColor={slide.aspect.highlightColor}
+                endHyphen={slide.aspect.endHyphen}
+              />
+              {editableLayout && (
+                <div
+                  onMouseDown={(e) => {
+                    e.stopPropagation()
+                    const base = { refBox: { ...boxes.refBox }, verseBox: { ...boxes.verseBox } }
+                    draftRef.current = base
+                    setDrag({ target: 'verse', mode: 'resize', startX: e.clientX, startY: e.clientY, orig: { ...base.verseBox }, baseBoxes: base })
+                  }}
+                  style={{ position: 'absolute', right: -6, bottom: -6, width: 22, height: 22, background: '#fbbf24', cursor: 'nwse-resize', borderRadius: 4 }}
+                />
+              )}
+            </div>
+
+            {/* Copyright Notice Overlay */}
+            {slide.showCopyright && slide.copyright.duration > 0 && (
+              <div
+                style={{
+                  position: 'absolute',
+                  left: `${slide.copyright.box.left}%`,
+                  top: `${slide.copyright.box.top}%`,
+                  width: `${slide.copyright.box.width}%`,
+                  height: `${slide.copyright.box.height}%`
+                }}
+              >
+                <AutoFitText
+                  text={slide.copyrightText || slide.scriptureLines[0]?.version || ''}
+                  maxSize={slide.copyright.style.maxSize}
+                  style={slide.copyright.style}
+                  endHyphen={slide.aspect.endHyphen}
+                />
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* AutoPlay Progress Line */}
+        {slide.progressRatio !== undefined && (slide.progressLineWidth ?? 0) > 0 && (
+          <div
+            style={{
+              position: 'absolute',
+              left: 0,
+              bottom: 0,
+              height: `${slide.progressLineWidth}px`,
+              width: `${Math.max(0, Math.min(100, slide.progressRatio * 100))}%`,
+              background: argbToCss(slide.progressLineColor || '#8838BDF8')
+            }}
+          />
+        )}
+      </div>
+    </div>
+  )
+}

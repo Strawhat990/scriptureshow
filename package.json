@@ -1,0 +1,44 @@
+{
+  "name": "scripture-show",
+  "version": "1.0.0",
+  "private": true,
+  "description": "ScriptureShow — Clean-room BibleShow 5.4 style scripture presentation software with NDI 6 and offline Tamil/English Voice-to-Verse.",
+  "author": "ScriptureShow",
+  "main": "out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "preview": "electron-vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "dist:win": "npm run build && electron-builder --win nsis",
+    "build:ndi": "dotnet build native/ndi-bridge/NdiBridge.csproj -c Release -o resources/ndi-bridge",
+    "fetch:data": "node scripts/fetch-assets.mjs",
+    "release": "node scripts/bump-release.mjs"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11",
+    "lucide-react": "^0.468.0",
+    "mdb-reader": "^3.2.0",
+    "minisearch": "^7.2.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "sql.js": "^1.14.1",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@types/sql.js": "^1.4.9",
+    "@types/ws": "^8.5.13",
+    "@vitejs/plugin-react": "^4.3.4",
+    "electron": "^35.2.0",
+    "electron-builder": "^26.0.0",
+    "electron-vite": "^3.1.0",
+    "typescript": "^5.7.3",
+    "vite": "^6.0.0",
+    "vitest": "^3.0.0"
+  }
+}

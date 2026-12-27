@@ -1,0 +1,43 @@
+appId: org.scriptureshow.app
+productName: ScriptureShow
+directories:
+  output: release
+files:
+  - out/**/*
+  - resources/fonts/**/*
+  - package.json
+extraResources:
+  - from: resources/ndi-bridge
+    to: ndi-bridge
+    filter:
+      - "**/*"
+      - "!**/*.pdb"
+  - from: python/voice-worker
+    to: voice-worker
+    filter:
+      - "*.py"
+      - "*.ps1"
+      - "*.txt"
+      - "engines/**/*"
+      - "tests/**/*"
+  - from: resources/data
+    to: data
+    filter:
+      - "**/*"
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  artifactName: ScriptureShow-Setup-${version}-x64.exe
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: ScriptureShow
+publish:
+  - provider: github
+    owner: Strawhat990
+    repo: scriptureshow
+    releaseType: release
