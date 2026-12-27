@@ -234,6 +234,8 @@ export function SlideCanvas({ slide, editableLayout, onChangeBoxes, ndiFrameData
   } | null>(null)
 
   const th = slide.theme
+  const canvasW = slide.canvasWidth || 1920
+  const canvasH = slide.canvasHeight || 1080
   const computedBoxes = computeThemeBoxes(th)
   const boxes = draftBoxes ?? computedBoxes
   const picSrc = toMediaSrc(th.bgPicUrl, th.bgPicPath)
@@ -258,15 +260,15 @@ export function SlideCanvas({ slide, editableLayout, onChangeBoxes, ndiFrameData
     if (!el) return
     const recalc = () => {
       if (el.clientWidth <= 0 || el.clientHeight <= 0) return
-      const sx = el.clientWidth / 1920
-      const sy = el.clientHeight / 1080
+      const sx = el.clientWidth / canvasW
+      const sy = el.clientHeight / canvasH
       setScale(Math.max(0.05, Math.min(sx, sy)))
     }
     recalc()
     const ro = new ResizeObserver(recalc)
     ro.observe(el)
     return () => ro.disconnect()
-  }, [scaleToFit])
+  }, [scaleToFit, canvasW, canvasH])
 
   useEffect(() => {
     if (slide.transitionEffect && slide.transitionEffect !== 'None') {
@@ -281,8 +283,8 @@ export function SlideCanvas({ slide, editableLayout, onChangeBoxes, ndiFrameData
   useEffect(() => {
     if (!drag) return
     const onMove = (e: MouseEvent) => {
-      const dxPct = ((e.clientX - drag.startX) / (1920 * scale)) * 100
-      const dyPct = ((e.clientY - drag.startY) / (1080 * scale)) * 100
+      const dxPct = ((e.clientX - drag.startX) / (canvasW * scale)) * 100
+      const dyPct = ((e.clientY - drag.startY) / (canvasH * scale)) * 100
       const updated: BoxRect =
         drag.mode === 'move'
           ? {
@@ -318,7 +320,7 @@ export function SlideCanvas({ slide, editableLayout, onChangeBoxes, ndiFrameData
       window.removeEventListener('mouseup', onUp)
       window.removeEventListener('blur', onUp)
     }
-  }, [drag, scale, onChangeBoxes])
+  }, [drag, scale, canvasW, canvasH, onChangeBoxes])
 
   const dur = Math.max(0.05, slide.transitionDuration || 0.35)
   const hidden = !slide.visible
@@ -366,8 +368,8 @@ export function SlideCanvas({ slide, editableLayout, onChangeBoxes, ndiFrameData
     >
       <div
         style={{
-          width: 1920,
-          height: 1080,
+          width: canvasW,
+          height: canvasH,
           transform: `scale(${scale})`,
           transformOrigin: 'center center',
           position: 'relative',

@@ -142,6 +142,7 @@ export function App(): React.JSX.Element {
     })
     const offState = window.scriptureShow.onState((s) => {
       setState(s)
+      if (Array.isArray(s.screens)) setScreens(s.screens)
       if (typeof s.programIndex === 'number') setProgramIdx(s.programIndex)
       if (!s.voiceStatus.listening || s.voiceStatus.workerState === 'stopped' || s.voiceStatus.workerState === 'error') {
         stopMic()
@@ -222,6 +223,17 @@ export function App(): React.JSX.Element {
     saveConfig({ panels: fresh })
     notify('Panel layout reset to defaults.')
   }, [saveConfig, notify])
+
+  const refreshScreens = useCallback(async (): Promise<ScreenInfo[]> => {
+    try {
+      const list = (await window.scriptureShow.listScreens()) as ScreenInfo[]
+      if (Array.isArray(list)) setScreens(list)
+      return Array.isArray(list) ? list : []
+    } catch (err) {
+      notify(`Display detect failed: ${err instanceof Error ? err.message : String(err)}`)
+      return []
+    }
+  }, [notify])
 
   const toggleMonitorMode = useCallback(() => {
     if (!state) return
@@ -506,6 +518,7 @@ export function App(): React.JSX.Element {
                   <MonitorPanel
                     config={config}
                     state={state}
+                    screens={screens}
                     onToggleMonitorMode={toggleMonitorMode}
                     onShowPreviewLive={() => void window.scriptureShow.showLive(state.previewRef)}
                   />
@@ -527,6 +540,7 @@ export function App(): React.JSX.Element {
                     t={t}
                     onNotify={notify}
                     onResetLayout={resetLayout}
+                    onRefreshScreens={refreshScreens}
                     onSaveConfig={saveConfig}
                     onSaveThemes={saveThemes}
                     onBiblesChanged={setBibles}

@@ -6,6 +6,7 @@ import type {
   AutoPlayTick,
   DisplayConfig,
   LiveState,
+  ScreenInfo,
   SlidePayload,
   ThemeConfig,
   TransitionEffect,
@@ -13,6 +14,7 @@ import type {
 } from '@shared/types'
 import { formatRefLabel } from '@shared/books'
 import { isThemeBackgroundOpaque } from '@shared/defaults'
+import { buildScreenInfo, computeCanvasSize, resolveTargetDisplay } from '@shared/displayUtils'
 import { applyTextForm, formatReferenceHeader, joinVersesText, splitScriptureParts } from '@shared/textFormatter'
 import type { ConfigStore } from './configStore'
 import type { BibleDatabase } from './bibleDb'
@@ -51,9 +53,14 @@ export class DisplayManager {
   private showCopyrightUntil = 0
   private latestSlides!: Record<1 | 2 | 3 | 4, SlidePayload>
   private latestPreviewSlide!: SlidePayload
+  private screenSyncTimer: NodeJS.Timeout | null = null
   private readonly screenListener = () => {
-    this.syncDisplayOutputs()
-    this.pushUpdate('none')
+    if (this.screenSyncTimer) clearTimeout(this.screenSyncTimer)
+    this.screenSyncTimer = setTimeout(() => {
+      this.screenSyncTimer = null
+      this.syncDisplayOutputs()
+      this.pushUpdate('none')
+    }, 150)
   }
 
   constructor(
@@ -95,6 +102,32 @@ export class DisplayManager {
     return eff
   }
 
+  public getScreens(): ScreenInfo[] {
+    const primaryId = screen.getPrimaryDisplay().id
+    return screen.getAllDisplays().map((d, i) => buildScreenInfo(d, i, primaryId))
+  }
+
+  public getCanvasSizeForDisplay(
+    disp: DisplayConfig,
+    opts?: { forBroadcast?: boolean }
+  ): { width: number; height: number } {
+    const displays = screen.getAllDisplays()
+    const primaryId = screen.getPrimaryDisplay().id
+    const { display: target } = resolveTargetDisplay(disp, displays, primaryId)
+    const theme = this.getThemeById(disp.themeId || this.store.config.activeThemeId)
+    return computeCanvasSize(disp.aspectMode, target?.bounds, disp.coverage, {
+      forBroadcast: opts?.forBroadcast,
+      isLowerThirdTheme: Boolean(theme.isLowerThird),
+      customSize: { width: disp.width, height: disp.height }
+    })
+  }
+
+  private withBroadcastCanvas(disp: DisplayConfig, slide: SlidePayload): SlidePayload {
+    const bSize = this.getCanvasSizeForDisplay(disp, { forBroadcast: true })
+    if (slide.canvasWidth === bSize.width && slide.canvasHeight === bSize.height) return slide
+    return { ...slide, canvasWidth: bSize.width, canvasHeight: bSize.height }
+  }
+
   public getLiveState(): LiveState {
     const hk = this.getHotkeyMeta?.()
     return {
@@ -121,6 +154,7 @@ export class DisplayManager {
       obsUrlBase: this.obs.baseUrl,
       instanceNumber: this.instanceNumber,
       linkedToPrimary: false,
+      screens: this.getScreens(),
       globalHotkeyActive: hk?.active ?? false,
       hotkeyError: hk?.error
     }
@@ -204,6 +238,8 @@ export class DisplayManager {
 
     const copyrightText = metas.map((m) => m.copyright || m.shortName).filter(Boolean).join(' · ')
 
+    const canvasSize = this.getCanvasSizeForDisplay(disp)
+
     return {
       displayId: disp.id,
       visible: activeVisible,
@@ -227,6 +263,8 @@ export class DisplayManager {
       progressLineColor: !opts?.isPreview && disp.source === 'AutoPlay' ? cfg.autoPlay.lineColor : undefined,
       rawRef: srcRef,
       isPreview: Boolean(opts?.isPreview),
+      canvasWidth: canvasSize.width,
+      canvasHeight: canvasSize.height,
       timestamp: Date.now()
     }
   }
@@ -263,8 +301,9 @@ export class DisplayManager {
       const targetCfg = ds.find((d) => d.id === mirrorId)
       const srcSlide = targetCfg ? resolveMirror(targetCfg, visited) : undefined
       const theme = this.getThemeById(disp.themeId || this.store.config.activeThemeId)
+      const cSize = this.getCanvasSizeForDisplay(disp)
       const res = srcSlide
-        ? { ...srcSlide, displayId: disp.id, theme }
+        ? { ...srcSlide, displayId: disp.id, theme, canvasWidth: cSize.width, canvasHeight: cSize.height }
         : this.buildSlideForDisplay({ ...disp, source: 'None' }, stage)
       out[disp.id] = res
       return res
@@ -280,11 +319,12 @@ export class DisplayManager {
     this.latestPreviewSlide = this.buildPreviewSlide(1)
     for (const disp of this.store.config.displays) {
       const slide = this.latestSlides[disp.id]
+      const broadcastSlide = this.withBroadcastCanvas(disp, slide)
       const win = this.displayWindows.get(disp.id)
       if (win && !win.isDestroyed()) win.webContents.send('slide:update', slide)
       const off = this.offscreenWindows.get(disp.id)
       if (off && !off.isDestroyed()) {
-        off.webContents.send('slide:update', slide)
+        off.webContents.send('slide:update', broadcastSlide)
         // Force an immediate compositor paint on static slides so NDI/Data receivers get updates right away
         off.webContents.invalidate()
         if (disp.dataEnabled && !disp.ndiEnabled) {
@@ -297,7 +337,7 @@ export class DisplayManager {
           }, 120)
         }
       }
-      if (disp.obsEnabled) this.obs.broadcast(slide)
+      if (disp.obsEnabled) this.obs.broadcast(broadcastSlide)
       if (disp.dataEnabled) {
         const folder = disp.dataFolder || this.store.dataOutputDir
         try { writeDataXml(folder, slide) } catch (err) { console.warn('[dataOutput] xml error', err) }
@@ -420,9 +460,12 @@ export class DisplayManager {
     const cur = this.store.config.displays[idx]
     const nextWin = !cur.winEnabled
     const screens = screen.getAllDisplays()
-    const targetIdx = screens.length > 1 ? Math.min(cur.screenIndex || 1, screens.length - 1) : 0
+    const primaryId = screen.getPrimaryDisplay().id
+    const { index: targetIdx, display: target } = resolveTargetDisplay(cur, screens, primaryId)
     const nextDisplays = this.store.config.displays.map((d, i) =>
-      i === idx ? { ...d, winEnabled: nextWin, coverage: 'Full Screen' as const, screenIndex: targetIdx } : d
+      i === idx
+        ? { ...d, winEnabled: nextWin, coverage: cur.coverage || ('Full Screen' as const), screenIndex: targetIdx, screenId: target?.id }
+        : d
     ) as typeof this.store.config.displays
     const saved = this.store.saveConfig({ displays: nextDisplays })
     if (nextWin && !this.visible) {
@@ -454,13 +497,21 @@ export class DisplayManager {
       const img = await existingOff.webContents.capturePage()
       return img.toPNG()
     }
-    const slide = this.latestSlides[displayId] || this.buildPreviewSlide(displayId)
+    const disp = this.store.config.displays[displayId - 1]
+    const slide = this.withBroadcastCanvas(disp, this.latestSlides[displayId] || this.buildPreviewSlide(displayId))
+    const cw = slide.canvasWidth || 1920
+    const ch = slide.canvasHeight || 1080
+    const sf = screen.getPrimaryDisplay().scaleFactor || 1
+    const offW = Math.max(320, Math.round(cw / sf))
+    const offH = Math.max(240, Math.round(ch / sf))
     const win = new BrowserWindow({
-      width: 1920,
-      height: 1080,
+      width: offW,
+      height: offH,
       show: false,
       frame: false,
       transparent: true,
+      useContentSize: true,
+      enableLargerThanScreen: true,
       webPreferences: {
         preload: path.join(__dirname, '../preload/output.js'),
         contextIsolation: true,
@@ -470,6 +521,7 @@ export class DisplayManager {
       }
     })
     try {
+      win.setContentSize(offW, offH)
       const loaded = new Promise<void>((resolve) => {
         win.webContents.once('did-finish-load', () => resolve())
       })
@@ -518,9 +570,10 @@ export class DisplayManager {
       // Physical Display Window
       const existing = this.displayWindows.get(cfg.id)
       if (cfg.winEnabled) {
-        const target = displays[cfg.screenIndex] || displays[displays.length - 1] || displays[0]
+        const { display: target } = resolveTargetDisplay(cfg, displays, primaryId)
+        if (!target) continue
         const onPrimary = target.id === primaryId
-        const bounds = this.computeDisplayBounds(cfg, target.bounds)
+        const bounds = this.computeDisplayBounds(cfg, target.bounds, Boolean(theme.isLowerThird))
         const prevTrans = this.displayOpacityCache.get(cfg.id)
         if (!existing || existing.isDestroyed() || prevTrans !== useTransparent) {
           if (existing && !existing.isDestroyed()) existing.close()
@@ -530,6 +583,10 @@ export class DisplayManager {
         } else {
           existing.setFullScreen(false)
           existing.setBounds(bounds)
+          const actual = existing.getBounds()
+          if (actual.width !== bounds.width || actual.height !== bounds.height || actual.x !== bounds.x || actual.y !== bounds.y) {
+            existing.setBounds(bounds)
+          }
           if (isFullscreen && !useTransparent) existing.setFullScreen(true)
           existing.setAlwaysOnTop(true, 'screen-saver')
         }
@@ -539,12 +596,13 @@ export class DisplayManager {
         this.displayOpacityCache.delete(cfg.id)
       }
 
-      // Offscreen NDI / PNG capture window (DPI-compensated for exact 1920×1080 px bitmap)
+      // Offscreen NDI / PNG capture window (DPI-compensated to exact broadcast canvas size)
       const needOffscreen = cfg.ndiEnabled || cfg.dataEnabled
       const offFps = cfg.ndiEnabled ? Math.max(10, Math.min(60, cfg.ndiFps)) : 2
       const sf = screen.getPrimaryDisplay().scaleFactor || 1
-      const offW = Math.round(1920 / sf)
-      const offH = Math.round(1080 / sf)
+      const bCanvas = this.getCanvasSizeForDisplay(cfg, { forBroadcast: true })
+      const offW = Math.max(320, Math.round(bCanvas.width / sf))
+      const offH = Math.max(240, Math.round(bCanvas.height / sf))
       const off = this.offscreenWindows.get(cfg.id)
       if (needOffscreen) {
         if (!off || off.isDestroyed()) {
@@ -568,8 +626,13 @@ export class DisplayManager {
 
   private computeDisplayBounds(
     cfg: DisplayConfig,
-    scr: { x: number; y: number; width: number; height: number }
+    scr: { x: number; y: number; width: number; height: number },
+    isLowerThirdTheme = false
   ): { x: number; y: number; width: number; height: number } {
+    // Keep Lower/Upper Third themes on a full-screen transparent window so % layout matches Preview 1:1
+    if ((cfg.coverage === 'Lower Third' || cfg.coverage === 'Upper Third') && isLowerThirdTheme) {
+      return { ...scr }
+    }
     switch (cfg.coverage) {
       case 'Full Screen': return { ...scr }
       case 'Lower Third': return { x: scr.x, y: scr.y + Math.round(scr.height * 0.66), width: scr.width, height: Math.round(scr.height * 0.34) }
@@ -598,8 +661,8 @@ export class DisplayManager {
       alwaysOnTop: !offscreen,
       skipTaskbar: !onPrimary,
       hasShadow: false,
-      useContentSize: offscreen,
-      enableLargerThanScreen: offscreen,
+      useContentSize: true,
+      enableLargerThanScreen: true,
       fullscreen: !offscreen && fullscreen && !transparent,
       webPreferences: {
         preload: path.join(__dirname, '../preload/output.js'),
@@ -638,12 +701,20 @@ export class DisplayManager {
       })
     }
     win.webContents.once('did-finish-load', () => {
-      win.webContents.send('slide:update', this.latestSlides[cfg.id])
+      const payload = offscreen
+        ? this.withBroadcastCanvas(cfg, this.latestSlides[cfg.id])
+        : this.latestSlides[cfg.id]
+      win.webContents.send('slide:update', payload)
       if (offscreen) {
         win.setContentSize(bounds.width, bounds.height)
         win.webContents.invalidate()
       } else {
-        if (fullscreen && !transparent) win.setFullScreen(true)
+        if (fullscreen && !transparent) {
+          win.setFullScreen(true)
+        } else {
+          // Re-apply bounds once after load to fix Windows mixed-DPI snapping
+          win.setBounds(bounds)
+        }
         if (onPrimary) win.show()
         else win.showInactive()
       }
@@ -835,6 +906,10 @@ export class DisplayManager {
 
   public closeAll(): void {
     this.clearAutoPlayTimer()
+    if (this.screenSyncTimer) {
+      clearTimeout(this.screenSyncTimer)
+      this.screenSyncTimer = null
+    }
     screen.removeListener('display-added', this.screenListener)
     screen.removeListener('display-removed', this.screenListener)
     screen.removeListener('display-metrics-changed', this.screenListener)

@@ -323,25 +323,25 @@ export const DEFAULT_TRANSITIONS: TransitionsConfig = {
 export const DEFAULT_DISPLAYS: [DisplayConfig, DisplayConfig, DisplayConfig, DisplayConfig] = [
   {
     id: 1, source: 'Bible', sameBibAsDisplay1: true, version: '', themeId: '',
-    winEnabled: false, screenIndex: 1, coverage: 'Full Screen', left: 0, top: 0, width: 1920, height: 1080,
+    winEnabled: false, screenIndex: 1, aspectMode: 'auto', coverage: 'Full Screen', left: 0, top: 0, width: 1920, height: 1080,
     ndiEnabled: false, ndiFps: 30, ndiAlpha: true, dataEnabled: true, dataFolder: '',
     mergeRef: false, textForm: '', obsEnabled: true
   },
   {
     id: 2, source: 'None', sameBibAsDisplay1: true, version: '', themeId: 'lower-third-broadcast',
-    winEnabled: false, screenIndex: 0, coverage: 'Lower Third', left: 0, top: 720, width: 1920, height: 360,
+    winEnabled: false, screenIndex: 0, aspectMode: 'auto', coverage: 'Lower Third', left: 0, top: 720, width: 1920, height: 360,
     ndiEnabled: false, ndiFps: 30, ndiAlpha: true, dataEnabled: false, dataFolder: '',
     mergeRef: false, textForm: '', obsEnabled: true
   },
   {
     id: 3, source: 'None', sameBibAsDisplay1: true, version: '', themeId: '',
-    winEnabled: false, screenIndex: 0, coverage: 'Full Screen', left: 0, top: 0, width: 1280, height: 720,
+    winEnabled: false, screenIndex: 0, aspectMode: 'auto', coverage: 'Full Screen', left: 0, top: 0, width: 1280, height: 720,
     ndiEnabled: false, ndiFps: 30, ndiAlpha: true, dataEnabled: false, dataFolder: '',
     mergeRef: false, textForm: '', obsEnabled: false
   },
   {
     id: 4, source: 'None', sameBibAsDisplay1: true, version: '', themeId: '',
-    winEnabled: false, screenIndex: 0, coverage: 'Full Screen', left: 0, top: 0, width: 1280, height: 720,
+    winEnabled: false, screenIndex: 0, aspectMode: 'auto', coverage: 'Full Screen', left: 0, top: 0, width: 1280, height: 720,
     ndiEnabled: false, ndiFps: 30, ndiAlpha: true, dataEnabled: false, dataFolder: '',
     mergeRef: false, textForm: '', obsEnabled: false
   }

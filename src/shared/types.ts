@@ -116,6 +116,7 @@ export type TextDecoration = 'None' | 'Underline' | 'LineThrough' | 'Overline'
 export type BackgroundMode = 'Color' | 'Picture' | 'Video' | 'Animation' | 'NDI'
 export type DisplaySource = 'Bible' | 'None' | 'AutoPlay' | 'Mirror1' | 'Mirror2' | 'Mirror3' | 'Mirror4'
 export type DisplayCoverage = 'Full Screen' | 'Lower Third' | 'Upper Third' | 'Left Half' | 'Right Half' | 'Custom'
+export type DisplayAspectMode = 'auto' | '16:9' | '16:10' | '4:3' | '5:4' | '21:9' | '9:16'
 
 export type TransitionEffect =
   | 'None'
@@ -277,6 +278,8 @@ export interface DisplayConfig {
   themeId: string // '' = global active theme
   winEnabled: boolean
   screenIndex: number
+  screenId?: number
+  aspectMode?: DisplayAspectMode
   coverage: DisplayCoverage
   left: number
   top: number
@@ -462,6 +465,8 @@ export interface SlidePayload {
   progressLineColor?: string
   rawRef: VerseRef | null
   isPreview?: boolean
+  canvasWidth?: number
+  canvasHeight?: number
   timestamp: number
 }
 
@@ -528,6 +533,11 @@ export interface ScreenInfo {
   label: string
   bounds: { x: number; y: number; width: number; height: number }
   primary: boolean
+  physicalSize: { width: number; height: number }
+  scaleFactor: number
+  aspectLabel: string
+  internal?: boolean
+  frequency?: number
 }
 
 export interface UpdateStatus {
@@ -563,6 +573,7 @@ export interface LiveState {
   obsUrlBase: string
   instanceNumber: number
   linkedToPrimary: boolean
+  screens?: ScreenInfo[]
   programIndex?: number
   globalHotkeyActive?: boolean
   hotkeyError?: string

@@ -309,9 +309,13 @@ const stage = document.getElementById('stage');
 const textLayer = document.getElementById('textLayer');
 const bgNdi = document.getElementById('bgNdi');
 let lastSlide = null;
+let stageW = 1920;
+let stageH = 1080;
 
 function rescale() {
-  const s = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+  stage.style.width = stageW + 'px';
+  stage.style.height = stageH + 'px';
+  const s = Math.min(window.innerWidth / stageW, window.innerHeight / stageH);
   stage.style.transform = 'scale(' + s + ')';
 }
 window.addEventListener('resize', () => { rescale(); if (lastSlide) refitAll(lastSlide); });
@@ -493,6 +497,13 @@ function render(s) {
   const cprtInner = document.getElementById('cprtInner');
 
   if (!s || !s.visible) { stage.classList.add('hidden'); return; }
+  const nextW = s.canvasWidth || 1920;
+  const nextH = s.canvasHeight || 1080;
+  if (nextW !== stageW || nextH !== stageH) {
+    stageW = nextW;
+    stageH = nextH;
+    rescale();
+  }
   const th = s.theme;
   const dur = Math.max(0.05, s.transitionDuration || 0.35);
   stage.style.transition = 'opacity ' + dur + 's ease';

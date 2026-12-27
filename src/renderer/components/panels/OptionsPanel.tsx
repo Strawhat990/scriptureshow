@@ -5,6 +5,7 @@ import type {
   BackgroundMode,
   BibleMeta,
   BoxPlateStyle,
+  DisplayAspectMode,
   DisplayCoverage,
   DisplaySource,
   HorizontalAlign,
@@ -21,6 +22,7 @@ import type {
   VoiceEngineProfile
 } from '@shared/types'
 import { argbToCss, DEFAULT_EFFECTS, DEFAULT_ENHANCE, normalizeArgbHex, SKIN_PRESETS } from '@shared/defaults'
+import { ASPECT_MODE_OPTIONS, computeCanvasSize, fitRectInContainer, formatAspectLabel, resolveTargetDisplay } from '@shared/displayUtils'
 import { ColorButton } from '../ColorPickerDialog'
 import { SlideCanvas, textStyleCss } from '../SlideCanvas'
 import { ConfirmModal, PromptModal } from '../PromptModal'
@@ -44,6 +46,7 @@ interface Props {
   t: (k: string) => string
   onNotify: (msg: string) => void
   onResetLayout: () => void
+  onRefreshScreens: () => Promise<ScreenInfo[]>
   onSaveConfig: (patch: Partial<AppConfig>) => void
   onSaveThemes: (themes: ThemeConfig[]) => void
   onBiblesChanged: (bibles: BibleMeta[]) => void
@@ -350,6 +353,7 @@ export function OptionsPanel({
   t,
   onNotify,
   onResetLayout,
+  onRefreshScreens,
   onSaveConfig,
   onSaveThemes,
   onBiblesChanged,
@@ -472,6 +476,14 @@ export function OptionsPanel({
     !themeFilter.trim() || th.name.toLowerCase().includes(themeFilter.trim().toLowerCase())
   )
 
+  const layoutDispCfg = config.displays[layoutDispId - 1]
+  const { display: layoutTargetScreen } = resolveTargetDisplay(layoutDispCfg, screens)
+  const layoutCanvas = computeCanvasSize(layoutDispCfg.aspectMode, layoutTargetScreen?.bounds, layoutDispCfg.coverage, {
+    isLowerThirdTheme: Boolean(activeTheme.isLowerThird),
+    customSize: { width: layoutDispCfg.width, height: layoutDispCfg.height }
+  })
+  const layoutAspectLabel = formatAspectLabel(layoutCanvas.width, layoutCanvas.height)
+  const layoutFit = fitRectInContainer(330, 220, layoutCanvas.width, layoutCanvas.height)
   const layoutSlide: SlidePayload = {
     ...(state.previewSlide || state.displaySlides[layoutDispId]),
     displayId: layoutDispId,
@@ -480,7 +492,9 @@ export function OptionsPanel({
     frozen: false,
     blankOnly: false,
     transitionEffect: 'None',
-    transitionDuration: 0
+    transitionDuration: 0,
+    canvasWidth: layoutCanvas.width,
+    canvasHeight: layoutCanvas.height
   }
 
   return (
@@ -1007,9 +1021,12 @@ export function OptionsPanel({
                   <label className="chk-label"><input type="checkbox" checked={activeTheme.symmetricalLayout} onChange={(e) => updateTheme({ symmetricalLayout: e.target.checked })} /> Symmetrical</label>
                   <label className="chk-label"><input type="checkbox" checked={activeTheme.symRefUp} onChange={(e) => updateTheme({ symRefUp: e.target.checked })} /> Ref on Top</label>
                 </div>
-                <select value={layoutDispId} onChange={(e) => setLayoutDispId(Number(e.target.value) as 1 | 2 | 3 | 4)} title="Preview Display">
-                  {[1, 2, 3, 4].map((i) => <option key={i} value={i}>Display {i}</option>)}
-                </select>
+                <div className="row" style={{ gap: 5 }}>
+                  <span className="chip info" title={`Canvas ${layoutCanvas.width}×${layoutCanvas.height}`}>{layoutAspectLabel}</span>
+                  <select value={layoutDispId} onChange={(e) => setLayoutDispId(Number(e.target.value) as 1 | 2 | 3 | 4)} title="Preview Display">
+                    {[1, 2, 3, 4].map((i) => <option key={i} value={i}>Display {i}</option>)}
+                  </select>
+                </div>
               </div>
 
               {activeTheme.symmetricalLayout ? (
@@ -1043,12 +1060,13 @@ export function OptionsPanel({
               )}
             </div>
 
-            {/* Centered exact 16:9 preview frame (zero pillarbars!) */}
+            {/* Centered aspect-locked preview frame matching target display */}
             <div
+              data-layout-frame="1"
               style={{
-                width: '100%',
-                maxWidth: 330,
-                aspectRatio: '16 / 9',
+                width: layoutFit.width,
+                height: layoutFit.height,
+                maxWidth: '100%',
                 margin: '0 auto',
                 flexShrink: 0,
                 border: '1px solid var(--border-col)',
@@ -1223,6 +1241,13 @@ export function OptionsPanel({
         {/* 2. CONFIGURE → DISPLAY (fixed left-aligned checkboxes, Display 1 wording, clean NDI chips) */}
         {tab === 'configure' && subTab === 'display' && (() => {
           const d = config.displays[selectedDispIdx]
+          const resolved = resolveTargetDisplay(d, screens)
+          const targetScreen = resolved.display
+          const effCanvas = computeCanvasSize(d.aspectMode, targetScreen?.bounds, d.coverage, {
+            isLowerThirdTheme: Boolean(themes.find((th) => th.id === (d.themeId || config.activeThemeId))?.isLowerThird),
+            customSize: { width: d.width, height: d.height }
+          })
+          const effAspectLabel = formatAspectLabel(effCanvas.width, effCanvas.height)
           const obsUrl = `${state.obsUrlBase}/overlay/${d.id}`
           const tally = state.ndiStatus.activeSenders[d.id]
           const tallyColor = tally?.onProgram ? '#ef4444' : tally?.onPreview ? '#22c55e' : '#64748b'
@@ -1289,14 +1314,62 @@ export function OptionsPanel({
                 </div>
                 <div className="field-grid">
                   <label>Screen</label>
-                  <select value={d.screenIndex} onChange={(e) => updateDisplay(selectedDispIdx, { screenIndex: Number(e.target.value) })}>
-                    {screens.map((s) => <option key={s.id} value={s.index}>{s.label}</option>)}
+                  <div className="row" style={{ gap: 4 }}>
+                    <select
+                      className="grow"
+                      value={resolved.index}
+                      onChange={(e) => {
+                        const idx = Number(e.target.value)
+                        const chosen = screens[idx]
+                        updateDisplay(selectedDispIdx, { screenIndex: idx, screenId: chosen?.id })
+                      }}
+                    >
+                      {screens.map((s) => <option key={s.id} value={s.index}>{s.label}</option>)}
+                    </select>
+                    <button
+                      className="ui-btn"
+                      style={{ padding: '2px 6px', flexShrink: 0 }}
+                      title="Re-detect connected displays"
+                      onClick={() => {
+                        void onRefreshScreens().then((list) => {
+                          onNotify(`Detected ${list.length} display${list.length === 1 ? '' : 's'}.`)
+                        })
+                      }}
+                    >
+                      <RefreshCw size={11} /> Detect
+                    </button>
+                  </div>
+                  <label>Aspect Ratio</label>
+                  <select
+                    value={d.aspectMode || 'auto'}
+                    onChange={(e) => updateDisplay(selectedDispIdx, { aspectMode: e.target.value as DisplayAspectMode })}
+                  >
+                    {ASPECT_MODE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>{opt.label}</option>
+                    ))}
                   </select>
                   <label>Coverage</label>
                   <select value={d.coverage} onChange={(e) => updateDisplay(selectedDispIdx, { coverage: e.target.value as DisplayCoverage })}>
                     {['Full Screen', 'Lower Third', 'Upper Third', 'Left Half', 'Right Half', 'Custom'].map((c) => <option key={c}>{c}</option>)}
                   </select>
                 </div>
+                <div className="status-chips">
+                  <span className="chip info">{screens.length} display{screens.length === 1 ? '' : 's'} detected</span>
+                  {targetScreen && (
+                    <>
+                      <span className="chip">{targetScreen.physicalSize?.width || targetScreen.bounds.width}×{targetScreen.physicalSize?.height || targetScreen.bounds.height}</span>
+                      <span className="chip">{targetScreen.aspectLabel || effAspectLabel}</span>
+                      <span className="chip">{Math.round((targetScreen.scaleFactor || 1) * 100)}% DPI</span>
+                      {targetScreen.primary && <span className="chip ok">Primary</span>}
+                    </>
+                  )}
+                  <span className="chip ok">Canvas {effCanvas.width}×{effCanvas.height} ({effAspectLabel})</span>
+                </div>
+                {screens.length === 1 && (
+                  <div className="chip warn" style={{ whiteSpace: 'normal', borderRadius: 4, padding: '3px 6px', fontSize: 10, fontWeight: 500 }}>
+                    Only 1 display detected. If a projector/TV is connected, press Win+P → Extend, then click Detect.
+                  </div>
+                )}
                 {d.coverage === 'Custom' && (
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 4, paddingTop: 2 }}>
                     <label className="col" style={{ gap: 1, fontSize: 10 }}>X (px)<input type="number" value={d.left} onChange={(e) => updateDisplay(selectedDispIdx, { left: Number(e.target.value) })} /></label>

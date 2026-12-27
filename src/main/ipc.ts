@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { execFile, spawn } from 'node:child_process'
-import { app, BrowserWindow, dialog, ipcMain, screen, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import type { AppConfig, ProgramItem, SearchOptions, ThemeConfig, VerseRef } from '@shared/types'
 import { patchAffectsSlideOutput } from '@shared/defaults'
 import { readIniFile, parsePls, parsePrg, parseThm, parseVls, serializePls, serializePrg, serializeThm, serializeVls, writeUtf16File } from './importers/bibleShowIni'
@@ -94,13 +94,7 @@ export function registerIpc(deps: IpcDeps): void {
     bibles: db.listBibles(),
     state: display.getLiveState(),
     profiles: store.listProfiles(),
-    screens: screen.getAllDisplays().map((d, i) => ({
-      index: i,
-      id: d.id,
-      label: d.label || `Monitor ${i + 1} (${d.bounds.width}×${d.bounds.height})`,
-      bounds: d.bounds,
-      primary: d.id === screen.getPrimaryDisplay().id
-    }))
+    screens: display.getScreens()
   }))
 
   ipcMain.handle('config:save', (_e, patch: Partial<AppConfig>) => {
@@ -129,6 +123,7 @@ export function registerIpc(deps: IpcDeps): void {
     if (JSON.stringify(saved.displays) !== prevDisplayJson) {
       display.syncDisplayOutputs()
       syncNdiReceivers()
+      pushConfig(saved)
     }
     if (JSON.stringify(saved.voice) !== prevVoiceJson) {
       voice.updateConfig(saved.voice)
@@ -221,15 +216,11 @@ export function registerIpc(deps: IpcDeps): void {
     app.quit()
   })
 
-  ipcMain.handle('screens:list', () =>
-    screen.getAllDisplays().map((d, i) => ({
-      index: i,
-      id: d.id,
-      label: d.label || `Monitor ${i + 1} (${d.bounds.width}×${d.bounds.height})`,
-      bounds: d.bounds,
-      primary: d.id === screen.getPrimaryDisplay().id
-    }))
-  )
+  ipcMain.handle('screens:list', () => {
+    display.syncDisplayOutputs()
+    display.pushUpdate('none')
+    return display.getScreens()
+  })
 
   // Bibles & Search
   ipcMain.handle('bible:list', () => db.listBibles())
