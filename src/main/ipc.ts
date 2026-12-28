@@ -12,6 +12,7 @@ import type { DisplayManager } from './displayManager'
 import type { NdiManager } from './ndiManager'
 import type { VoiceManager } from './voiceManager'
 import type { AppUpdater } from './updater'
+import { isAllowedOpenPath } from './security'
 
 export interface IpcDeps {
   store: ConfigStore
@@ -185,7 +186,17 @@ export function registerIpc(deps: IpcDeps): void {
   })
 
   ipcMain.handle('shell:openPath', async (_e, p: string) => {
-    if (p) await shell.openPath(p)
+    if (!p) return false
+    const allowedRoots = [
+      store.dataOutputDir,
+      store.baseDir,
+      ...store.config.displays.map((d) => d.dataFolder).filter(Boolean)
+    ]
+    if (!isAllowedOpenPath(p, allowedRoots)) {
+      console.warn('[security] Blocked shell:openPath outside allowed roots:', p)
+      return false
+    }
+    await shell.openPath(p)
     return true
   })
 

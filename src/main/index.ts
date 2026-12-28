@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { app, BrowserWindow, globalShortcut } from 'electron'
+import { app, BrowserWindow, globalShortcut, session } from 'electron'
 import type { AppConfig, ThemeConfig } from '@shared/types'
 import { ConfigStore } from './configStore'
 import { BibleDatabase } from './bibleDb'
@@ -11,6 +11,7 @@ import { VoiceManager } from './voiceManager'
 import { DisplayManager } from './displayManager'
 import { AppUpdater } from './updater'
 import { registerIpc } from './ipc'
+import { applyCspHeader, hardenWebContents } from './security'
 
 const profileArg = process.argv.find((a) => a.startsWith('--profile='))
 const rawProfile = profileArg ? profileArg.slice('--profile='.length).replace(/^"|"$/g, '') : 'Default'
@@ -140,8 +141,12 @@ function createMainWindow(): void {
       preload: path.join(__dirname, '../preload/main.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
       webSecurity: true
     }
+  })
+  hardenWebContents(mainWindow.webContents, 'mainWindow', process.env.ELECTRON_RENDERER_URL, () => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.reload()
   })
 
   if (process.env.ELECTRON_RENDERER_URL) {
@@ -188,8 +193,12 @@ function openNdiMonitorWindow(): void {
       preload: path.join(__dirname, '../preload/main.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
       webSecurity: true
     }
+  })
+  hardenWebContents(ndiMonWindow.webContents, 'ndiMonWindow', process.env.ELECTRON_RENDERER_URL, () => {
+    if (ndiMonWindow && !ndiMonWindow.isDestroyed()) ndiMonWindow.reload()
   })
   if (process.env.ELECTRON_RENDERER_URL) {
     void ndiMonWindow.loadURL(`${process.env.ELECTRON_RENDERER_URL}/ndimon.html`)
@@ -237,6 +246,7 @@ function pushState(): void {
 }
 
 app.whenReady().then(async () => {
+  applyCspHeader(session.defaultSession, process.env.ELECTRON_RENDERER_URL)
   store = new ConfigStore(profileName)
   bibleDb = new BibleDatabase(store.biblesDir)
   await bibleDb.init()

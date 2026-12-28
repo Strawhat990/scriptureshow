@@ -42,6 +42,8 @@ function matchesRange(book: number, chapter: number, range: SearchRange, curBook
   }
 }
 
+const MAX_CHAPTER_CACHE = 120
+
 export class BibleDatabase {
   private db!: Database
   private readonly dbPath: string
@@ -69,6 +71,7 @@ export class BibleDatabase {
   }
 
   private ensureSchema(): void {
+    this.db.run('PRAGMA foreign_keys = ON;')
     this.db.run(`
       CREATE TABLE IF NOT EXISTS bibles (
         id TEXT PRIMARY KEY,
@@ -96,7 +99,8 @@ export class BibleDatabase {
         chapter INTEGER NOT NULL,
         verse INTEGER NOT NULL,
         text TEXT NOT NULL,
-        PRIMARY KEY (version, book, chapter, verse)
+        PRIMARY KEY (version, book, chapter, verse),
+        FOREIGN KEY (version) REFERENCES bibles(id) ON DELETE CASCADE
       );
       CREATE INDEX IF NOT EXISTS idx_verses_bcv ON verses(version, book, chapter);
       CREATE TABLE IF NOT EXISTS versedb (
@@ -110,6 +114,10 @@ export class BibleDatabase {
         note TEXT
       );
     `)
+    const curVer = this.queryScalar<number>('PRAGMA user_version') ?? 0
+    if (curVer < 1) {
+      this.db.run('PRAGMA user_version = 1;')
+    }
   }
 
   private getBundledDataDir(): string {
@@ -256,12 +264,23 @@ export class BibleDatabase {
 
   public removeBible(id: string): void {
     if (this.metas.size <= 1) throw new Error('Last Bible module cannot be removed.')
+    this.backupDb()
     this.db.run('DELETE FROM verses WHERE version = ?', [id])
     this.db.run('DELETE FROM bibles WHERE id = ?', [id])
     this.searchers.delete(id)
     this.chapterCache.clear()
     this.refreshMetas()
     this.persist()
+  }
+
+  private backupDb(): void {
+    try {
+      if (fs.existsSync(this.dbPath)) {
+        fs.copyFileSync(this.dbPath, `${this.dbPath}.bak`)
+      }
+    } catch {
+      // ignore backup failure (never block explicit removal)
+    }
   }
 
   public renameBible(id: string, fullName: string, shortName: string): void {
@@ -281,7 +300,12 @@ export class BibleDatabase {
   public getChapter(version: string, book: number, chapter: number): VerseRecord[] {
     const key = `${version}|${book}|${chapter}`
     const cached = this.chapterCache.get(key)
-    if (cached) return cached
+    if (cached) {
+      // Refresh LRU position
+      this.chapterCache.delete(key)
+      this.chapterCache.set(key, cached)
+      return cached
+    }
     const stmt = this.db.prepare(
       'SELECT version, book, chapter, verse, text FROM verses WHERE version = ? AND book = ? AND chapter = ? ORDER BY verse ASC'
     )
@@ -298,8 +322,16 @@ export class BibleDatabase {
       })
     }
     stmt.free()
+    if (this.chapterCache.size >= MAX_CHAPTER_CACHE) {
+      const oldest = this.chapterCache.keys().next().value
+      if (oldest !== undefined) this.chapterCache.delete(oldest)
+    }
     this.chapterCache.set(key, rows)
     return rows
+  }
+
+  public getChapterCacheSize(): number {
+    return this.chapterCache.size
   }
 
   public getVerses(version: string, book: number, chapter: number, startVerse: number, endVerse?: number): VerseRecord[] {
@@ -505,7 +537,7 @@ export class BibleDatabase {
   private persist(): void {
     fs.mkdirSync(this.biblesDir, { recursive: true })
     const data = this.db.export()
-    const tmp = `${this.dbPath}.tmp`
+    const tmp = `${this.dbPath}.${process.pid}.${Date.now()}.tmp`
     fs.writeFileSync(tmp, Buffer.from(data))
     fs.renameSync(tmp, this.dbPath)
   }

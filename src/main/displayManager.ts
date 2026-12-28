@@ -22,6 +22,7 @@ import type { MediaManager } from './mediaManager'
 import type { NdiManager } from './ndiManager'
 import type { ObsOverlayServer } from './obsServer'
 import { writeDataPng, writeDataXml } from './dataOutput'
+import { hardenWebContents } from './security'
 
 const ALL_TRANSITIONS: TransitionEffect[] = [
   'Fade', 'SlideLeft', 'SlideRight', 'SlideUp', 'SlideDown', 'Zoom', 'Stretch', 'FlipX', 'FlipY', 'Ripple', 'Blur', 'Wipe'
@@ -517,10 +518,12 @@ export class DisplayManager {
         preload: path.join(__dirname, '../preload/output.js'),
         contextIsolation: true,
         nodeIntegration: false,
+        sandbox: true,
         offscreen: true,
         backgroundThrottling: false
       }
     })
+    hardenWebContents(win.webContents, `captureSlidePng-${displayId}`, process.env.ELECTRON_RENDERER_URL)
     try {
       win.setContentSize(offW, offH)
       const loaded = new Promise<void>((resolve) => {
@@ -669,10 +672,22 @@ export class DisplayManager {
         preload: path.join(__dirname, '../preload/output.js'),
         contextIsolation: true,
         nodeIntegration: false,
+        sandbox: true,
         offscreen,
         backgroundThrottling: false
       }
     })
+    hardenWebContents(
+      win.webContents,
+      `${offscreen ? 'offscreen' : 'output'}-${cfg.id}`,
+      process.env.ELECTRON_RENDERER_URL,
+      () => {
+        setTimeout(() => {
+          this.syncDisplayOutputs()
+          this.pushUpdate('none')
+        }, 300)
+      }
+    )
     if (offscreen) {
       win.setContentSize(bounds.width, bounds.height)
     }
