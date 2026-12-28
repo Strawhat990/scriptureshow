@@ -458,6 +458,7 @@ export function createDefaultConfig(dataOutputDir = ''): AppConfig {
     obsPort: 45880,
     obsAllowLan: false,
     uiLayoutVersion: 4,
+    themesMigrationVersion: 1,
     lastRef: { book: 43, chapter: 3, verse: 16 },
     dataOutputDir
   }
@@ -546,6 +547,18 @@ export function normalizeArgbHex(input: string): string | null {
   if (/^#[0-9a-fA-F]{8}$/.test(s)) return s.toUpperCase()
   if (/^#[0-9a-fA-F]{6}$/.test(s)) return `#FF${s.slice(1).toUpperCase()}`
   return null
+}
+
+/**
+ * Strips ephemeral runtime loopback URLs (which depend on the active OBS port)
+ * before persisting themes to disk so themes.json stays durable across restarts/updates.
+ */
+export function sanitizeThemeForDisk(theme: ThemeConfig): ThemeConfig {
+  const clean: ThemeConfig = { ...theme }
+  delete clean.bgPicUrl
+  delete clean.bgVidUrl
+  delete clean.bgVidPosterUrl
+  return clean
 }
 
 /**

@@ -42,12 +42,13 @@ interface Props {
   profiles: string[]
   state: LiveState
   mediaStatus: MediaStatusEvent | null
+  themesSaveState?: 'idle' | 'saving' | 'saved' | 'error'
   t: (k: string) => string
   onNotify: (msg: string) => void
   onResetLayout: () => void
   onRefreshScreens: () => Promise<ScreenInfo[]>
   onSaveConfig: (patch: Partial<AppConfig>) => void
-  onSaveThemes: (themes: ThemeConfig[]) => void
+  onSaveThemes: (themes: ThemeConfig[] | ((prev: ThemeConfig[]) => ThemeConfig[])) => void
   onBiblesChanged: (bibles: BibleMeta[]) => void
   onSetVerseList: (refs: VerseRef[]) => void
   onShow: (ref: VerseRef) => void
@@ -344,6 +345,7 @@ export function OptionsPanel({
   profiles,
   state,
   mediaStatus,
+  themesSaveState = 'idle',
   t,
   onNotify,
   onResetLayout,
@@ -411,8 +413,8 @@ export function OptionsPanel({
   }, [activeTheme.id, activeTheme.bgVidUrl])
 
   const updateTheme = (patch: Partial<ThemeConfig>) => {
-    const next = themes.map((th) => (th.id === activeTheme.id ? { ...th, ...patch } : th))
-    onSaveThemes(next)
+    const targetId = activeTheme.id
+    onSaveThemes((prev) => prev.map((th) => (th.id === targetId ? { ...th, ...patch } : th)))
   }
 
   const updateDisplay = (idx: number, patch: Partial<AppConfig['displays'][number]>) => {
@@ -573,7 +575,7 @@ export function OptionsPanel({
                 onClick={() => {
                   const id = `thm_${Date.now()}`
                   const copy = { ...structuredClone(activeTheme), id, name: `${activeTheme.name} Copy` }
-                  onSaveThemes([...themes, copy])
+                  onSaveThemes((prev) => [...prev, copy])
                   onSaveConfig({ activeThemeId: id })
                 }}
               >
@@ -599,7 +601,7 @@ export function OptionsPanel({
                     refBoxStyle: undefined,
                     verseBoxStyle: undefined
                   }
-                  onSaveThemes([...themes, fresh])
+                  onSaveThemes((prev) => [...prev, fresh])
                   onSaveConfig({ activeThemeId: id })
                 }}
               >
@@ -636,9 +638,14 @@ export function OptionsPanel({
                     title: 'Delete Theme',
                     message: `Delete theme "${activeTheme.name}"? Displays using it will revert to the global active theme.`,
                     onConfirm: () => {
-                      const rest = themes.filter((th) => th.id !== activeTheme.id)
-                      onSaveThemes(rest)
-                      onSaveConfig({ activeThemeId: rest[0].id })
+                      const targetId = activeTheme.id
+                      let fallbackId = themes[0]?.id || ''
+                      onSaveThemes((prev) => {
+                        const rest = prev.filter((th) => th.id !== targetId)
+                        if (rest[0]) fallbackId = rest[0].id
+                        return rest
+                      })
+                      if (fallbackId) onSaveConfig({ activeThemeId: fallbackId })
                       setConfirmState(null)
                     }
                   })
@@ -652,7 +659,7 @@ export function OptionsPanel({
                 onClick={async () => {
                   try {
                     const res = await window.scriptureShow.importThmDialog() as { themes: ThemeConfig[]; theme: ThemeConfig } | null
-                    if (res) { onSaveThemes(res.themes); onSaveConfig({ activeThemeId: res.theme.id }) }
+                    if (res) { onSaveConfig({ activeThemeId: res.theme.id }) }
                   } catch (err) {
                     onNotify(`Theme import failed: ${err instanceof Error ? err.message : String(err)}`)
                   }
@@ -667,6 +674,15 @@ export function OptionsPanel({
               >
                 Export
               </button>
+              {themesSaveState !== 'idle' && (
+                <span
+                  data-role="theme-save-badge"
+                  className={`chip ${themesSaveState === 'saved' ? 'ok' : themesSaveState === 'error' ? 'live' : 'info'}`}
+                  style={{ marginLeft: 'auto', fontSize: 9.5, padding: '1px 6px' }}
+                >
+                  {themesSaveState === 'saving' ? 'Saving…' : themesSaveState === 'saved' ? 'Saved' : 'Save failed'}
+                </span>
+              )}
             </div>
 
             <div className="white-box grow" style={{ padding: 5, minHeight: 110 }}>

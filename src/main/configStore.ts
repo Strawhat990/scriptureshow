@@ -1,8 +1,20 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { app } from 'electron'
-import { createDefaultConfig, deepMergeConfig, DEFAULT_THEMES, SKIN_PRESETS } from '@shared/defaults'
+import {
+  createDefaultConfig,
+  deepMergeConfig,
+  DEFAULT_THEMES,
+  sanitizeThemeForDisk,
+  SKIN_PRESETS
+} from '@shared/defaults'
 import type { AppConfig, HistoryItem, ProgramItem, ThemeConfig, VerseRef } from '@shared/types'
+
+export const CURRENT_THEMES_MIGRATION_VERSION = 1
+
+function isValidThemeEntry(t: unknown): t is ThemeConfig {
+  return Boolean(t && typeof t === 'object' && typeof (t as ThemeConfig).id === 'string' && typeof (t as ThemeConfig).name === 'string')
+}
 
 export class ConfigStore {
   public readonly baseDir: string
@@ -41,142 +53,177 @@ export class ConfigStore {
     this.loadSession()
   }
 
+  private readJsonWithBackup<T>(filePath: string, validate: (v: unknown) => v is T): { data: T; fromBackup: boolean } | null {
+    const candidates: Array<{ p: string; isBak: boolean }> = [
+      { p: filePath, isBak: false },
+      { p: `${filePath}.bak`, isBak: true }
+    ]
+    let sawCorruptMain = false
+    for (const { p, isBak } of candidates) {
+      if (!fs.existsSync(p)) continue
+      try {
+        const raw = fs.readFileSync(p, 'utf8')
+        if (!raw.trim()) throw new Error('Empty JSON file')
+        const parsed = JSON.parse(raw)
+        if (!validate(parsed)) throw new Error('Schema validation failed')
+        if (isBak && sawCorruptMain) {
+          // Restore last-known-good backup to primary path cleanly
+          try {
+            this.atomicWrite(filePath, JSON.stringify(parsed, null, 2), false)
+          } catch {}
+        }
+        return { data: parsed, fromBackup: isBak }
+      } catch {
+        if (!isBak) {
+          sawCorruptMain = true
+          this.backupCorrupt(filePath)
+        }
+      }
+    }
+    return null
+  }
+
   private loadConfig(): AppConfig {
     const def = createDefaultConfig(this.dataOutputDir)
     def.profile = this.profileName
-    if (fs.existsSync(this.configPath)) {
-      try {
-        const raw = JSON.parse(fs.readFileSync(this.configPath, 'utf8'))
-        const merged = deepMergeConfig(def, raw)
-        merged.displays = merged.displays.map((d) => ({
-          ...d,
-          dataFolder: d.dataFolder || this.dataOutputDir
-        })) as AppConfig['displays']
-        // One-time migration to BibleShow classic sky-blue 4-column UI (check raw, not merged default!)
-        const rawLayoutVersion = typeof raw?.uiLayoutVersion === 'number' ? raw.uiLayoutVersion : 0
-        let dirty = false
-        if (rawLayoutVersion < 2) {
-          merged.uiLayoutVersion = 2
-          merged.nightMode = false
-          merged.skin = { ...SKIN_PRESETS[0] }
-          merged.brwColorBooks = false
-          merged.brwFontSize = Math.max(14, merged.brwFontSize || 15)
-          merged.voice = { ...merged.voice, pauseOnManualClick: true }
-          merged.panels = {
-            ...merged.panels,
-            voice: { ...merged.panels.voice, visible: false }
-          }
-          dirty = true
+    // Preserve unset themesMigrationVersion on pre-existing config files so one-time theme migration runs once
+    const loaded = this.readJsonWithBackup<Record<string, unknown>>(
+      this.configPath,
+      (v): v is Record<string, unknown> => Boolean(v && typeof v === 'object' && !Array.isArray(v))
+    )
+    if (loaded) {
+      const raw = loaded.data
+      const merged = deepMergeConfig(def, raw as Partial<AppConfig>)
+      merged.displays = merged.displays.map((d) => ({
+        ...d,
+        dataFolder: d.dataFolder || this.dataOutputDir
+      })) as AppConfig['displays']
+      // Check raw version (NOT merged default!) so one-time migrations run strictly once
+      const rawLayoutVersion = typeof raw?.uiLayoutVersion === 'number' ? raw.uiLayoutVersion : 0
+      merged.themesMigrationVersion = typeof raw?.themesMigrationVersion === 'number' ? raw.themesMigrationVersion : 0
+      let dirty = false
+      if (rawLayoutVersion < 2) {
+        merged.uiLayoutVersion = 2
+        merged.nightMode = false
+        merged.skin = { ...SKIN_PRESETS[0] }
+        merged.brwColorBooks = false
+        merged.brwFontSize = Math.max(14, merged.brwFontSize || 15)
+        merged.voice = { ...merged.voice, pauseOnManualClick: true }
+        merged.panels = {
+          ...merged.panels,
+          voice: { ...merged.panels.voice, visible: false }
         }
-        // One-time migration to bilingual reference-matched layout defaults
-        if (rawLayoutVersion < 3) {
-          merged.uiLayoutVersion = 3
-          merged.aspect = {
-            ...merged.aspect,
-            refAllBooks: true,
-            addAcronym: false,
-            showVersionTag: true,
-            dualGapPct: 7,
-            secondaryScalePct: 88,
-            lineHeight: 1.3
-          }
-          dirty = true
-        }
-        // One-time migration to standalone Voice panel visible by default
-        if (rawLayoutVersion < 4) {
-          merged.uiLayoutVersion = 4
-          merged.panels = {
-            ...merged.panels,
-            voice: { ...merged.panels.voice, visible: true }
-          }
-          dirty = true
-        }
-        // Strip removed dead config keys cleanly if present on disk
-        const clean = merged as unknown as Record<string, unknown>
-        for (const k of ['refAddAcronym', 'refAllBooks', 'brwFontStyle', 'customTranslations']) {
-          if (k in clean) { delete clean[k]; dirty = true }
-        }
-        if (merged.autoPlay && 'splitPos' in (merged.autoPlay as unknown as Record<string, unknown>)) {
-          delete (merged.autoPlay as unknown as Record<string, unknown>).splitPos
-          dirty = true
-        }
-        if (dirty) {
-          this.atomicWrite(this.configPath, JSON.stringify(merged, null, 2))
-        }
-        return merged
-      } catch {
-        this.backupCorrupt(this.configPath)
-        return def
+        dirty = true
       }
+      if (rawLayoutVersion < 3) {
+        merged.uiLayoutVersion = 3
+        merged.aspect = {
+          ...merged.aspect,
+          refAllBooks: true,
+          addAcronym: false,
+          showVersionTag: true,
+          dualGapPct: 7,
+          secondaryScalePct: 88,
+          lineHeight: 1.3
+        }
+        dirty = true
+      }
+      if (rawLayoutVersion < 4) {
+        merged.uiLayoutVersion = 4
+        merged.panels = {
+          ...merged.panels,
+          voice: { ...merged.panels.voice, visible: true }
+        }
+        dirty = true
+      }
+      const clean = merged as unknown as Record<string, unknown>
+      for (const k of ['refAddAcronym', 'refAllBooks', 'brwFontStyle', 'customTranslations']) {
+        if (k in clean) { delete clean[k]; dirty = true }
+      }
+      if (merged.autoPlay && 'splitPos' in (merged.autoPlay as unknown as Record<string, unknown>)) {
+        delete (merged.autoPlay as unknown as Record<string, unknown>).splitPos
+        dirty = true
+      }
+      if (dirty) {
+        this.atomicWrite(this.configPath, JSON.stringify(merged, null, 2))
+      }
+      return merged
     }
     return def
   }
 
   private loadThemes(): ThemeConfig[] {
-    if (fs.existsSync(this.themesPath)) {
-      try {
-        const parsed = JSON.parse(fs.readFileSync(this.themesPath, 'utf8'))
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          // Migrate legacy lower-third-broadcast box plates & untouched legacy text sizes (72/64) to bilingual auto-fit defaults
-          const ltDefault = DEFAULT_THEMES.find((t) => t.id === 'lower-third-broadcast')
-          return parsed.map((t: ThemeConfig) => {
-            let next = t
-            if (next.id === 'lower-third-broadcast' && !next.refBoxStyle && ltDefault) {
-              next = { ...next, refBoxStyle: ltDefault.refBoxStyle, verseBoxStyle: ltDefault.verseBoxStyle }
-            }
-            if (next.verseStyle && (next.verseStyle.maxSize === 72 || (next.id === 'royal-blue' && next.verseStyle.maxSize <= 100))) {
-              next = { ...next, verseStyle: { ...next.verseStyle, maxSize: 150 } }
-            }
-            if (next.refStyle && (next.refStyle.maxSize === 64 || (next.id === 'royal-blue' && next.refStyle.color === '#FFFDE68A'))) {
-              next = {
-                ...next,
-                refStyle: {
-                  ...next.refStyle,
-                  maxSize: 84,
-                  color: next.refStyle.color === '#FFFDE68A' || next.refStyle.color === '#FFECECC5' ? '#FFFDE047' : next.refStyle.color
-                }
+    const loaded = this.readJsonWithBackup<ThemeConfig[]>(
+      this.themesPath,
+      (v): v is ThemeConfig[] => Array.isArray(v) && v.length > 0 && v.some(isValidThemeEntry)
+    )
+    if (loaded) {
+      let themes = loaded.data.filter(isValidThemeEntry)
+      const themeMigVer = typeof this.config.themesMigrationVersion === 'number' ? this.config.themesMigrationVersion : 0
+      // Run legacy style migrations STRICTLY ONCE so future restarts/updates never revert user edits!
+      if (themeMigVer < CURRENT_THEMES_MIGRATION_VERSION) {
+        const ltDefault = DEFAULT_THEMES.find((t) => t.id === 'lower-third-broadcast')
+        themes = themes.map((t: ThemeConfig) => {
+          let next = t
+          if (next.id === 'lower-third-broadcast' && !next.refBoxStyle && ltDefault) {
+            next = { ...next, refBoxStyle: ltDefault.refBoxStyle, verseBoxStyle: ltDefault.verseBoxStyle }
+          }
+          if (next.verseStyle && (next.verseStyle.maxSize === 72 || (next.id === 'royal-blue' && next.verseStyle.maxSize <= 100))) {
+            next = { ...next, verseStyle: { ...next.verseStyle, maxSize: 150 } }
+          }
+          if (next.refStyle && (next.refStyle.maxSize === 64 || (next.id === 'royal-blue' && next.refStyle.color === '#FFFDE68A'))) {
+            next = {
+              ...next,
+              refStyle: {
+                ...next.refStyle,
+                maxSize: 84,
+                color: next.refStyle.color === '#FFFDE68A' || next.refStyle.color === '#FFECECC5' ? '#FFFDE047' : next.refStyle.color
               }
             }
-            if (next.symmetricalLayout && (next.id === 'royal-blue' || next.id === 'classic-black') && (next.layMargin === 3 || (next.id === 'royal-blue' && next.layMargin === 0.5))) {
-              next = { ...next, layMargin: 4, layProp: 13 }
-            }
-            const addDevanagari = (fam: string) =>
-              fam && fam.includes('Noto Sans Tamil') && !fam.includes('Noto Sans Devanagari')
-                ? fam.replace('Noto Sans Tamil', 'Noto Sans Tamil, Noto Sans Devanagari')
-                : fam
-            if (next.refStyle) {
-              next = { ...next, refStyle: { ...next.refStyle, fontFamily: addDevanagari(next.refStyle.fontFamily) } }
-            }
-            if (next.verseStyle) {
-              next = { ...next, verseStyle: { ...next.verseStyle, fontFamily: addDevanagari(next.verseStyle.fontFamily) } }
-            }
-            return next
-          })
-        }
-      } catch {
-        this.backupCorrupt(this.themesPath)
+          }
+          if (next.symmetricalLayout && (next.id === 'royal-blue' || next.id === 'classic-black') && (next.layMargin === 3 || (next.id === 'royal-blue' && next.layMargin === 0.5))) {
+            next = { ...next, layMargin: 4, layProp: 13 }
+          }
+          const addDevanagari = (fam: string) =>
+            fam && fam.includes('Noto Sans Tamil') && !fam.includes('Noto Sans Devanagari')
+              ? fam.replace('Noto Sans Tamil', 'Noto Sans Tamil, Noto Sans Devanagari')
+              : fam
+          if (next.refStyle) {
+            next = { ...next, refStyle: { ...next.refStyle, fontFamily: addDevanagari(next.refStyle.fontFamily) } }
+          }
+          if (next.verseStyle) {
+            next = { ...next, verseStyle: { ...next.verseStyle, fontFamily: addDevanagari(next.verseStyle.fontFamily) } }
+          }
+          return next
+        })
+        this.saveThemes(themes)
+        this.config.themesMigrationVersion = CURRENT_THEMES_MIGRATION_VERSION
+        this.saveConfig()
       }
+      return themes
     }
+    this.config.themesMigrationVersion = CURRENT_THEMES_MIGRATION_VERSION
+    this.saveConfig()
     this.saveThemes(DEFAULT_THEMES)
     return structuredClone(DEFAULT_THEMES)
   }
 
   private loadSession(): void {
-    if (!fs.existsSync(this.statePath)) return
-    try {
-      const s = JSON.parse(fs.readFileSync(this.statePath, 'utf8'))
-      if (Array.isArray(s.program)) this.program = s.program
-      if (Array.isArray(s.history)) this.history = s.history.slice(0, 200)
-      if (Array.isArray(s.verseList)) this.verseList = s.verseList
-    } catch {
-      this.backupCorrupt(this.statePath)
-    }
+    const loaded = this.readJsonWithBackup<Record<string, unknown>>(
+      this.statePath,
+      (v): v is Record<string, unknown> => Boolean(v && typeof v === 'object' && !Array.isArray(v))
+    )
+    if (!loaded) return
+    const s = loaded.data
+    if (Array.isArray(s.program)) this.program = s.program as ProgramItem[]
+    if (Array.isArray(s.history)) this.history = (s.history as HistoryItem[]).slice(0, 200)
+    if (Array.isArray(s.verseList)) this.verseList = s.verseList as VerseRef[]
   }
 
   private backupCorrupt(filePath: string): void {
     try {
       if (fs.existsSync(filePath)) {
-        fs.copyFileSync(filePath, `${filePath}.bak.${Date.now()}`)
+        fs.copyFileSync(filePath, `${filePath}.corrupt.${Date.now()}`)
       }
     } catch {
       // ignore backup failure
@@ -192,7 +239,11 @@ export class ConfigStore {
   }
 
   saveThemes(themes: ThemeConfig[]): ThemeConfig[] {
-    this.themes = themes
+    const sanitized = themes.filter(isValidThemeEntry).map(sanitizeThemeForDisk)
+    if (!sanitized.length) {
+      throw new Error('Refused to save empty themes list')
+    }
+    this.themes = sanitized
     this.atomicWrite(this.themesPath, JSON.stringify(this.themes, null, 2))
     return this.themes
   }
@@ -218,9 +269,50 @@ export class ConfigStore {
     return dirs.length ? dirs : ['Default']
   }
 
-  private atomicWrite(filePath: string, data: string): void {
+  private atomicWrite(filePath: string, data: string, updateBackup = true): void {
     const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`
-    fs.writeFileSync(tmp, data, 'utf8')
-    fs.renameSync(tmp, filePath)
+    const fd = fs.openSync(tmp, 'w', 0o644)
+    try {
+      const buf = Buffer.from(data, 'utf8')
+      fs.writeSync(fd, buf, 0, buf.length, 0)
+      fs.fsyncSync(fd)
+    } finally {
+      fs.closeSync(fd)
+    }
+
+    // Keep last-known-good .bak copy before replacing the target file
+    if (updateBackup && fs.existsSync(filePath)) {
+      try {
+        const st = fs.statSync(filePath)
+        if (st.size > 2) {
+          fs.copyFileSync(filePath, `${filePath}.bak`)
+        }
+      } catch {
+        // never block primary save on backup copy error
+      }
+    }
+
+    let lastErr: unknown = null
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        fs.renameSync(tmp, filePath)
+        return
+      } catch (err: unknown) {
+        lastErr = err
+        const code = (err as NodeJS.ErrnoException)?.code
+        if (code === 'EPERM' || code === 'EBUSY' || code === 'EACCES') {
+          const waitUntil = Date.now() + 25 * (attempt + 1)
+          while (Date.now() < waitUntil) {
+            // brief synchronous retry window for Windows AV/indexer locks
+          }
+          continue
+        }
+        break
+      }
+    }
+    try {
+      if (fs.existsSync(tmp)) fs.unlinkSync(tmp)
+    } catch {}
+    throw lastErr || new Error(`Failed to write ${filePath}`)
   }
 }

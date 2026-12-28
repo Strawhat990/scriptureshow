@@ -9,7 +9,7 @@ import type {
   ThemeConfig,
   VerseRef
 } from '@shared/types'
-import { argbToCss, DEFAULT_PANELS } from '@shared/defaults'
+import { argbToCss, deepMergeConfig, DEFAULT_PANELS } from '@shared/defaults'
 import { getBookById } from '@shared/books'
 import { DEFAULT_SHORTCUTS } from '@shared/shortcuts'
 import enStrings from '@shared/i18n/en.json'
@@ -100,6 +100,7 @@ export function App(): React.JSX.Element {
   const [mediaStatus, setMediaStatus] = useState<MediaStatusEvent | null>(null)
   const [programIdx, setProgramIdx] = useState(0)
   const [toast, setToast] = useState<string | null>(null)
+  const [themesSaveState, setThemesSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
 
   const refInputRef = useRef<HTMLInputElement | null>(null)
   const searchInputRef = useRef<HTMLInputElement | null>(null)
@@ -108,6 +109,10 @@ export function App(): React.JSX.Element {
   const workletNodeRef = useRef<AudioWorkletNode | null>(null)
   const isTogglingMicRef = useRef(false)
   const toastTimerRef = useRef<number | null>(null)
+  const themesSaveSeqRef = useRef(0)
+  const themesSavedTimerRef = useRef<number | null>(null)
+  const themesRef = useRef<ThemeConfig[]>([])
+  themesRef.current = themes
 
   const i18n = (config?.language === 'ta' ? taStrings : enStrings) as Record<string, string>
   const t = useCallback((key: string) => i18n[key] || key, [i18n])
@@ -170,6 +175,7 @@ export function App(): React.JSX.Element {
       offMedia()
       stopMic()
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current)
+      if (themesSavedTimerRef.current) window.clearTimeout(themesSavedTimerRef.current)
     }
   }, [stopMic])
 
@@ -227,17 +233,31 @@ export function App(): React.JSX.Element {
   }, [config?.tooltips])
 
   const saveConfig = useCallback((patch: Partial<AppConfig>) => {
-    setConfig((prev) => (prev ? { ...prev, ...patch } : prev))
+    setConfig((prev) => (prev ? deepMergeConfig(prev, patch) : prev))
     void window.scriptureShow.saveConfig(patch).catch((err) => {
       notify(`Save config failed: ${err instanceof Error ? err.message : String(err)}`)
     })
   }, [notify])
 
-  const saveThemes = useCallback((next: ThemeConfig[]) => {
+  const saveThemes = useCallback((nextOrUpdater: ThemeConfig[] | ((prev: ThemeConfig[]) => ThemeConfig[])) => {
+    const next = typeof nextOrUpdater === 'function' ? nextOrUpdater(themesRef.current) : nextOrUpdater
+    themesRef.current = next
     setThemes(next)
+    const seq = ++themesSaveSeqRef.current
+    setThemesSaveState('saving')
+    if (themesSavedTimerRef.current) window.clearTimeout(themesSavedTimerRef.current)
     void window.scriptureShow.saveThemes(next).then((resolved) => {
-      if (Array.isArray(resolved)) setThemes(resolved)
-    }).catch((err) => notify(`Save themes failed: ${err instanceof Error ? err.message : String(err)}`))
+      if (seq !== themesSaveSeqRef.current) return
+      if (Array.isArray(resolved)) {
+        themesRef.current = resolved
+        setThemes(resolved)
+      }
+      setThemesSaveState('saved')
+      themesSavedTimerRef.current = window.setTimeout(() => setThemesSaveState('idle'), 1800)
+    }).catch((err) => {
+      if (seq === themesSaveSeqRef.current) setThemesSaveState('error')
+      notify(`Save themes failed: ${err instanceof Error ? err.message : String(err)}`)
+    })
   }, [notify])
 
   const togglePanel = useCallback((id: PanelId) => {
@@ -596,6 +616,7 @@ export function App(): React.JSX.Element {
                     profiles={profiles}
                     state={state}
                     mediaStatus={mediaStatus}
+                    themesSaveState={themesSaveState}
                     t={t}
                     onNotify={notify}
                     onResetLayout={resetLayout}

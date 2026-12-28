@@ -370,12 +370,28 @@ app.whenReady().then(async () => {
   obs.setMediaResolver((id) => media.getStoredPath(id))
   await obs.start()
 
-  // Migrate any legacy absolute external theme paths asynchronously without blocking startup
+  // Migrate any legacy absolute external theme paths asynchronously without overwriting concurrent user edits
+  const themePathSnapshot = new Map(
+    store.themes.map((t) => [t.id, { bgPicPath: t.bgPicPath, bgVidPath: t.bgVidPath }])
+  )
   Promise.all(store.themes.map((t) => media.ensureThemeMediaAsync(t))).then((migrated) => {
-    const changed = migrated.some((m, i) => m.bgPicPath !== store.themes[i].bgPicPath || m.bgVidPath !== store.themes[i].bgVidPath)
+    const migById = new Map(migrated.map((m) => [m.id, m]))
+    let changed = false
+    const merged = store.themes.map((cur) => {
+      const snap = themePathSnapshot.get(cur.id)
+      const mig = migById.get(cur.id)
+      if (!snap || !mig) return cur
+      const nextPic = cur.bgPicPath === snap.bgPicPath && mig.bgPicPath !== snap.bgPicPath ? mig.bgPicPath : cur.bgPicPath
+      const nextVid = cur.bgVidPath === snap.bgVidPath && mig.bgVidPath !== snap.bgVidPath ? mig.bgVidPath : cur.bgVidPath
+      if (nextPic !== cur.bgPicPath || nextVid !== cur.bgVidPath) {
+        changed = true
+        return { ...cur, bgPicPath: nextPic, bgVidPath: nextVid }
+      }
+      return cur
+    })
     if (changed) {
-      store.saveThemes(migrated)
-      pushThemes(migrated.map((t) => media.resolveThemeUrls(t)))
+      store.saveThemes(merged)
+      pushThemes(merged.map((t) => media.resolveThemeUrls(t)))
       display.pushUpdate('none')
     }
   }).catch(() => {})

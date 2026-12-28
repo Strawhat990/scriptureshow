@@ -442,6 +442,7 @@ export interface AppConfig {
   obsPort: number
   obsAllowLan?: boolean
   uiLayoutVersion?: number
+  themesMigrationVersion?: number
   lastRef: VerseRef
   dataOutputDir: string
 }
