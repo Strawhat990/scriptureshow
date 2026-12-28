@@ -195,9 +195,10 @@ export class DisplayManager {
             : trCfg.advDuration
 
     const activeVers = cfg.activeVersions.length ? cfg.activeVersions : [this.db.listBibles()[0]?.id || 'KJV']
+    // Strictly preserve user's checked selection order (Primary = index 0, Secondary = index 1)
     const displayVers =
       disp.sameBibAsDisplay1 || !disp.version
-        ? (srcRef.version && this.db.getMeta(srcRef.version) ? [srcRef.version, ...activeVers.filter((v) => v !== srcRef.version)].slice(0, activeVers.length) : activeVers)
+        ? [...activeVers]
         : [disp.version]
     const metas = displayVers.map((id) => this.db.getMeta(id)).filter((m): m is NonNullable<typeof m> => Boolean(m))
     const referenceText = formatReferenceHeader(srcRef, metas, cfg.aspect)

@@ -258,7 +258,7 @@ function TextStyleEditor({
         <ColorButton value={style.color} onChange={(color) => upd({ color })} label={`${title} Color`} showHex />
       </div>
 
-      <SliderRow label="Max Size" value={style.maxSize} min={16} max={140} unit=" px" onChange={(maxSize) => upd({ maxSize })} />
+      <SliderRow label="Max Size" value={style.maxSize} min={24} max={220} unit=" px" onChange={(maxSize) => upd({ maxSize })} />
       <div className="row" style={{ gap: 6 }}>
         <div className="grow">
           <SliderRow label="Outline" value={style.outlineThick} min={0} max={8} step={0.2} unit=" px" onChange={(outlineThick) => upd({ outlineThick })} />
@@ -1139,8 +1139,40 @@ export function OptionsPanel({
         {tab === 'configure' && subTab === 'aspect' && (
           <div className="col" style={{ gap: 6 }}>
             <div className="opt-card">
-              <label className="chk-label"><input type="checkbox" checked={config.aspect.addAcronym} onChange={(e) => onSaveConfig({ aspect: { ...config.aspect, addAcronym: e.target.checked } })} /> Append Bible version acronym</label>
-              <label className="chk-label"><input type="checkbox" checked={config.aspect.refAllBooks} onChange={(e) => onSaveConfig({ aspect: { ...config.aspect, refAllBooks: e.target.checked } })} /> Add book name of each parallel version</label>
+              <div className="opt-card-hdr"><b>Bilingual Slide Hierarchy & Auto-Fit</b></div>
+              <label className="chk-label"><input type="checkbox" checked={config.aspect.refAllBooks} onChange={(e) => onSaveConfig({ aspect: { ...config.aspect, refAllBooks: e.target.checked } })} /> Show both book names in header (A • B)</label>
+              <label className="chk-label"><input type="checkbox" checked={config.aspect.showVersionTag !== false} onChange={(e) => onSaveConfig({ aspect: { ...config.aspect, showVersionTag: e.target.checked } })} /> Show inline version tag ([TA], [KJV])</label>
+              <label className="chk-label"><input type="checkbox" checked={config.aspect.addAcronym} onChange={(e) => onSaveConfig({ aspect: { ...config.aspect, addAcronym: e.target.checked } })} /> Append version acronym in header</label>
+              <SliderRow
+                label="Middle Gap"
+                value={typeof config.aspect.dualGapPct === 'number' ? config.aspect.dualGapPct : 7}
+                min={0}
+                max={15}
+                step={0.5}
+                unit="%"
+                onChange={(dualGapPct) => onSaveConfig({ aspect: { ...config.aspect, dualGapPct } })}
+              />
+              <SliderRow
+                label="Secondary Max"
+                value={typeof config.aspect.secondaryScalePct === 'number' ? config.aspect.secondaryScalePct : 88}
+                min={60}
+                max={100}
+                step={2}
+                unit="%"
+                onChange={(secondaryScalePct) => onSaveConfig({ aspect: { ...config.aspect, secondaryScalePct } })}
+              />
+              <SliderRow
+                label="Line Height"
+                value={config.aspect.lineHeight || 1.3}
+                min={1.15}
+                max={1.5}
+                step={0.05}
+                formatValue={(v) => `${v.toFixed(2)}×`}
+                onChange={(lineHeight) => onSaveConfig({ aspect: { ...config.aspect, lineHeight } })}
+              />
+            </div>
+
+            <div className="opt-card">
               <label className="chk-label"><input type="checkbox" checked={config.aspect.mergeRefVer} onChange={(e) => onSaveConfig({ aspect: { ...config.aspect, mergeRefVer: e.target.checked } })} /> Merge reference with verse text</label>
               <div className="row" style={{ justifyContent: 'space-between', gap: 6 }}>
                 <label className="chk-label"><input type="checkbox" checked={config.aspect.highlightWords} onChange={(e) => onSaveConfig({ aspect: { ...config.aspect, highlightWords: e.target.checked } })} /> Highlight selected text</label>
@@ -1161,12 +1193,28 @@ export function OptionsPanel({
               </div>
             </div>
 
-            <div className="opt-card">
+            <div className="opt-card" style={{ opacity: config.aspect.mergeRefVer ? 1 : 0.65 }}>
               <b>Text Form Pattern</b>
-              <input type="text" value={config.aspect.textForm} onChange={(e) => onSaveConfig({ aspect: { ...config.aspect, textForm: e.target.value } })} />
+              {!config.aspect.mergeRefVer && (
+                <span className="muted" style={{ fontSize: 10 }}>Enable &ldquo;Merge reference with verse text&rdquo; to apply this pattern (or set a per-display Text Form).</span>
+              )}
+              <input
+                type="text"
+                disabled={!config.aspect.mergeRefVer}
+                value={config.aspect.textForm}
+                onChange={(e) => onSaveConfig({ aspect: { ...config.aspect, textForm: e.target.value } })}
+              />
               <div className="row wrap" style={{ gap: 4 }}>
                 {[['Ⓑ', 'Book'], ['Ⓒ', 'Chap'], ['Ⓥ', 'Verse'], ['Ⓢ', 'Text'], ['Ⓣ', 'Ver'], ['⏎', 'Line']].map(([tok, lbl]) => (
-                  <button key={tok} className="ui-btn" style={{ padding: '2px 7px', fontSize: 10.5 }} onClick={() => onSaveConfig({ aspect: { ...config.aspect, textForm: config.aspect.textForm + tok } })}>{tok} {lbl}</button>
+                  <button
+                    key={tok}
+                    className="ui-btn"
+                    disabled={!config.aspect.mergeRefVer}
+                    style={{ padding: '2px 7px', fontSize: 10.5 }}
+                    onClick={() => onSaveConfig({ aspect: { ...config.aspect, textForm: config.aspect.textForm + tok } })}
+                  >
+                    {tok} {lbl}
+                  </button>
                 ))}
               </div>
             </div>
@@ -1660,6 +1708,7 @@ export function OptionsPanel({
             onSaveConfig={onSaveConfig}
             onSetVerseList={onSetVerseList}
             onShow={onShow}
+            onNotify={onNotify}
           />
         )}
 

@@ -284,8 +284,10 @@ function buildOverlayHtml(displayId: number): string {
   #stage.hidden { opacity: 0; }
   #bg, #tint, #vignette, #textLayer { position: absolute; inset: 0; }
   #bgImg, #bgVid, #bgNdi { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: none; }
-  .box { position: absolute; display: flex; overflow: hidden; }
-  .inner { max-width: 100%; white-space: pre-wrap; word-break: break-word; line-height: 1.22; }
+  .box { position: absolute; display: flex; overflow: hidden; box-sizing: border-box; }
+  .inner { max-width: 100%; white-space: pre-wrap; word-break: break-word; line-height: 1.3; }
+  #verseZone { position: relative; width: 100%; height: 100%; overflow: hidden; }
+  .vblock { position: absolute; left: 0; right: 0; display: flex; overflow: hidden; box-sizing: border-box; padding: 0.08em 0.06em 0.12em; }
   #progress { position: absolute; left: 0; bottom: 0; height: 0; width: 0; }
 </style>
 </head>
@@ -297,7 +299,7 @@ function buildOverlayHtml(displayId: number): string {
     <div id="vignette" style="pointer-events:none;"></div>
     <div id="textLayer">
       <div id="refBox" class="box"><div id="refInner" class="inner"></div></div>
-      <div id="verseBox" class="box"><div id="verseInner" class="inner"></div></div>
+      <div id="verseBox" class="box"><div id="verseZone"></div></div>
       <div id="cprtBox" class="box" style="display:none;"><div id="cprtInner" class="inner"></div></div>
     </div>
     <div id="progress"></div>
@@ -362,7 +364,7 @@ function mapWeight(w) {
   const k = (w || 'bold').toLowerCase();
   return k === 'normal' ? 400 : k === 'medium' ? 500 : k === 'semibold' ? 600 : k === 'extrabold' ? 800 : k === 'black' ? 900 : 700;
 }
-function applyStyle(boxEl, innerEl, st, endHyphen) {
+function applyStyle(boxEl, innerEl, st, endHyphen, lh) {
   innerEl.style.fontFamily = st.fontFamily || '"Noto Sans Tamil", "Segoe UI", sans-serif';
   innerEl.style.fontWeight = mapWeight(st.fontWeight);
   innerEl.style.fontStyle = (st.fontStyle || 'Normal').toLowerCase();
@@ -371,6 +373,8 @@ function applyStyle(boxEl, innerEl, st, endHyphen) {
   innerEl.style.textAlign = (st.alignH || 'Center').toLowerCase();
   innerEl.style.textDecoration = st.decoration === 'None' ? 'none' : st.decoration === 'LineThrough' ? 'line-through' : (st.decoration || 'none').toLowerCase();
   innerEl.style.hyphens = endHyphen ? 'none' : 'manual';
+  innerEl.style.lineHeight = String(lh || 1.3);
+  innerEl.style.width = '100%';
   boxEl.style.justifyContent = st.alignH === 'Left' ? 'flex-start' : st.alignH === 'Right' ? 'flex-end' : 'center';
   boxEl.style.alignItems = st.alignV === 'Top' ? 'flex-start' : st.alignV === 'Bottom' ? 'flex-end' : 'center';
   const rad = ((st.shadowAngle || 135) * Math.PI) / 180;
@@ -383,25 +387,67 @@ function applyStyle(boxEl, innerEl, st, endHyphen) {
   innerEl.style.webkitTextStroke = st.outlineThick > 0 ? st.outlineThick+'px '+argbToCss(st.outlineColor) : '0px transparent';
   innerEl.style.paintOrder = 'stroke fill';
 }
-function autoFit(boxEl, innerEl, maxSize) {
-  if (!boxEl.clientWidth || !boxEl.clientHeight) return;
-  let hi = Math.max(12, maxSize || 64), lo = 10, best = lo;
-  innerEl.style.fontSize = hi + 'px';
-  if (innerEl.scrollHeight <= boxEl.clientHeight && innerEl.scrollWidth <= boxEl.clientWidth) return;
+function computeSafeLayout(count, dualGapPct, isCompact) {
+  if (count <= 0) return [];
+  if (count === 1) return [{ topPct: 0, heightPct: 100 }];
+  const gap = isCompact ? Math.max(0, Math.min(8, dualGapPct * 0.6)) : Math.max(0, Math.min(18, dualGapPct * (100 / 85)));
+  if (count === 2) {
+    const avail = Math.max(20, 100 - gap);
+    const pH = avail * (44 / 80);
+    return [{ topPct: 0, heightPct: pH }, { topPct: pH + gap, heightPct: 100 - pH - gap }];
+  }
+  const sub = count - 1;
+  const subGap = isCompact ? 1.5 : 2.5;
+  const pH = Math.max(30, Math.min(50, (100 - gap) * 0.48));
+  const remTop = pH + gap;
+  const eachH = Math.max(4, (100 - remTop - subGap * (sub - 1)) / sub);
+  const out = [{ topPct: 0, heightPct: pH }];
+  for (let i = 0; i < sub; i++) out.push({ topPct: remTop + i * (eachH + subGap), heightPct: eachH });
+  return out;
+}
+function binaryFit(boxEl, innerEl, minSize, maxSize) {
+  const cs = getComputedStyle(boxEl);
+  const padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+  const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+  const safeW = Math.max(1, boxEl.clientWidth - padX) + 1;
+  const safeH = Math.max(1, boxEl.clientHeight - padY);
+  if (safeW <= 2 || safeH <= 1) return minSize;
+  const lo0 = Math.max(10, Math.floor(minSize));
+  const hi0 = Math.max(lo0, Math.floor(maxSize));
+  innerEl.style.fontSize = hi0 + 'px';
+  if (innerEl.scrollHeight <= safeH && innerEl.scrollWidth <= safeW) return hi0;
+  let lo = lo0, hi = hi0, best = lo0;
   while (lo <= hi) {
     const mid = Math.floor((lo + hi) / 2);
     innerEl.style.fontSize = mid + 'px';
-    if (innerEl.scrollHeight <= boxEl.clientHeight && innerEl.scrollWidth <= boxEl.clientWidth) { best = mid; lo = mid + 1; }
+    if (innerEl.scrollHeight <= safeH && innerEl.scrollWidth <= safeW) { best = mid; lo = mid + 1; }
     else hi = mid - 1;
   }
   innerEl.style.fontSize = best + 'px';
+  return best;
 }
 function refitAll(s) {
-  autoFit(document.getElementById('refBox'), document.getElementById('refInner'), s.theme.refStyle.maxSize);
-  autoFit(document.getElementById('verseBox'), document.getElementById('verseInner'), s.theme.verseStyle.maxSize);
+  const refBox = document.getElementById('refBox');
+  const refInner = document.getElementById('refInner');
+  if (refBox.style.display !== 'none') binaryFit(refBox, refInner, 16, s.theme.refStyle.maxSize || 84);
+  const zone = document.getElementById('verseZone');
+  const blocks = zone.querySelectorAll('.vblock');
+  const styleMax = s.theme.verseStyle.maxSize || 150;
+  const secPct = Math.max(50, Math.min(100, (s.aspect && s.aspect.secondaryScalePct) || 88));
+  let primaryPx = styleMax;
+  blocks.forEach((b, i) => {
+    const inner = b.querySelector('.inner');
+    if (!inner) return;
+    if (i === 0) {
+      primaryPx = binaryFit(b, inner, 18, styleMax);
+    } else {
+      const cap = Math.max(14, Math.min(styleMax, Math.floor(primaryPx * secPct / 100)));
+      binaryFit(b, inner, 14, cap);
+    }
+  });
   const cprtBox = document.getElementById('cprtBox');
   if (cprtBox.style.display !== 'none' && s.copyright) {
-    autoFit(cprtBox, document.getElementById('cprtInner'), s.copyright.style.maxSize);
+    binaryFit(cprtBox, document.getElementById('cprtInner'), 10, s.copyright.style.maxSize || 28);
   }
 }
 function triggerTransition(eff, dur) {
@@ -492,7 +538,6 @@ function render(s) {
   const refBox = document.getElementById('refBox');
   const refInner = document.getElementById('refInner');
   const verseBox = document.getElementById('verseBox');
-  const verseInner = document.getElementById('verseInner');
   const cprtBox = document.getElementById('cprtBox');
   const cprtInner = document.getElementById('cprtInner');
 
@@ -566,21 +611,43 @@ function render(s) {
 
   const boxes = computeBoxes(th);
   const endHyphen = Boolean(s.aspect && s.aspect.endHyphen);
+  const lh = (s.aspect && s.aspect.lineHeight) || 1.3;
+  const showTag = !(s.aspect && s.aspect.showVersionTag === false) && !(s.aspect && s.aspect.mergeRefVer);
+  const gapPct = s.aspect && typeof s.aspect.dualGapPct === 'number' ? s.aspect.dualGapPct : 7;
   applyBox(refBox, boxes.refBox, th.refBoxStyle);
   applyBox(verseBox, boxes.verseBox, th.verseBoxStyle);
-  applyStyle(refBox, refInner, th.refStyle, endHyphen);
-  applyStyle(verseBox, verseInner, th.verseStyle, endHyphen);
+  applyStyle(refBox, refInner, th.refStyle, endHyphen, 1.2);
 
   const showText = !s.blankOnly;
   refBox.style.display = showText && s.referenceText ? 'flex' : 'none';
   verseBox.style.display = showText ? 'flex' : 'none';
   refInner.textContent = showText ? s.referenceText : '';
-  verseInner.innerHTML = showText ? formatTextHtml((s.scriptureLines || []).map(l => l.text).join('\\n'), th.wocStyle, s.aspect && s.aspect.wordsOfChrist, s.highlightText, s.aspect && s.aspect.highlightColor) : '';
+
+  const zone = document.getElementById('verseZone');
+  zone.innerHTML = '';
+  if (showText) {
+    const lines = s.scriptureLines || [];
+    const slots = computeSafeLayout(lines.length, gapPct, Boolean(th.isLowerThird));
+    lines.forEach((l, i) => {
+      const slot = slots[i];
+      const block = document.createElement('div');
+      block.className = 'vblock';
+      block.style.top = slot.topPct + '%';
+      block.style.height = slot.heightPct + '%';
+      const inner = document.createElement('div');
+      inner.className = 'inner';
+      const prefix = showTag && l.label ? '[' + l.label + '] ' : '';
+      inner.innerHTML = formatTextHtml(prefix + (l.text || ''), th.wocStyle, s.aspect && s.aspect.wordsOfChrist, s.highlightText, s.aspect && s.aspect.highlightColor);
+      applyStyle(block, inner, th.verseStyle, endHyphen, lh);
+      block.appendChild(inner);
+      zone.appendChild(block);
+    });
+  }
 
   if (showText && s.showCopyright && s.copyright && s.copyright.duration > 0) {
     cprtBox.style.display = 'flex';
     applyBox(cprtBox, s.copyright.box, null);
-    applyStyle(cprtBox, cprtInner, s.copyright.style, endHyphen);
+    applyStyle(cprtBox, cprtInner, s.copyright.style, endHyphen, 1.2);
     cprtInner.textContent = s.copyrightText || (s.scriptureLines[0] && s.scriptureLines[0].version) || '';
   } else {
     cprtBox.style.display = 'none';

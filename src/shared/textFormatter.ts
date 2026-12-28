@@ -74,7 +74,7 @@ export function formatReferenceHeader(
   if (aspect.refAllBooks && versions.length > 1) {
     const names = [...new Set(versions.map((v) => getBookDisplayName(ref.book, v.language)))]
     const acr = aspect.addAcronym ? ` (${versions.map((v) => v.shortName).join(' / ')})` : ''
-    return `${names.join(' / ')} ${ref.chapter}:${vStr}${acr}`
+    return `${names.join(' • ')} ${ref.chapter}:${vStr}${acr}`
   }
   const primary = versions[0]
   const book = getBookDisplayName(ref.book, primary.language)

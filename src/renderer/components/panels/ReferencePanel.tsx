@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react'
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Download, Info } from 'lucide-react'
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpDown, Download, Info } from 'lucide-react'
 import type { AppConfig, BibleMeta, VerseRef } from '@shared/types'
 import { BIBLE_BOOKS, formatRefLabel, getBookById } from '@shared/books'
 import { parseScriptureReference } from '@shared/refParser'
@@ -55,6 +55,12 @@ export function ReferencePanel({
     onSaveConfig({ activeVersions: next })
   }
 
+  const swapPrimarySecondary = () => {
+    const cur = config.activeVersions
+    if (cur.length < 2) return
+    onSaveConfig({ activeVersions: [cur[1], cur[0], ...cur.slice(2)] })
+  }
+
   const jumpQuick = (goLive = false) => {
     const parsed = parseScriptureReference(quickRef)
     if (parsed) {
@@ -68,27 +74,80 @@ export function ReferencePanel({
 
   return (
     <div className="col" style={{ height: '100%', gap: 4 }}>
-      {/* Bible Version Checklist */}
+      {/* Bible Version Checklist (strict selection order: 1 = Primary/Top, 2 = Secondary/Bottom) */}
       <div className="col" style={{ gap: 2 }}>
-        <span style={{ fontSize: 10.5, fontWeight: 600 }}>Bible Version</span>
+        <div className="row" style={{ justifyContent: 'space-between' }}>
+          <span style={{ fontSize: 10.5, fontWeight: 600 }}>Bible Version</span>
+          {config.activeVersions.length >= 2 && (
+            <button
+              className="ui-btn"
+              style={{ padding: '1px 5px', fontSize: 9.5 }}
+              onClick={swapPrimarySecondary}
+              title="Swap Primary (1) and Secondary (2) order"
+            >
+              <ArrowUpDown size={10} /> 1⇄2
+            </button>
+          )}
+        </div>
         <div className="white-box" style={{ height: 84, padding: 1 }}>
           {bibles.map((b) => {
-            const active = config.activeVersions.includes(b.id)
+            const orderIdx = config.activeVersions.indexOf(b.id)
+            const active = orderIdx >= 0
+            const isPrimary = orderIdx === 0
+            const isSecondary = orderIdx === 1
+            const onlyOne = active && config.activeVersions.length === 1
+            const badgeBg = isPrimary ? '#eab308' : isSecondary ? '#0ea5e9' : '#64748b'
+            const badgeFg = isPrimary ? '#111827' : '#ffffff'
             return (
               <div
                 key={b.id}
-                className={`list-item ${active && b.id === primaryVer ? 'selected' : ''}`}
+                className={`list-item ${isPrimary ? 'selected' : ''}`}
+                data-bible-id={b.id}
+                data-order={active ? orderIdx + 1 : 0}
+                title={onlyOne ? 'At least 1 translation must stay active' : isPrimary ? 'Primary (Top block)' : isSecondary ? 'Secondary (Bottom block)' : 'Click to add'}
                 onClick={() => toggleVersion(b.id)}
               >
-                <span style={{ display: 'flex', alignItems: 'center', gap: 5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <span style={{ display: 'flex', alignItems: 'center', gap: 4, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
                   <input type="checkbox" checked={active} readOnly style={{ margin: 0, pointerEvents: 'none' }} />
-                  <span>{b.shortName}</span>
+                  <span style={{ fontWeight: active ? 700 : 400 }}>{b.shortName}</span>
                   <span className="muted" style={{ fontSize: 9.5 }}>{b.language.slice(0, 2).toUpperCase()}</span>
                 </span>
+                {active && (
+                  <span
+                    data-order-badge={orderIdx + 1}
+                    title={isPrimary ? 'Primary (Top)' : isSecondary ? 'Secondary (Bottom)' : `Translation ${orderIdx + 1}`}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      minWidth: 15,
+                      height: 14,
+                      padding: '0 3px',
+                      borderRadius: 7,
+                      fontSize: 9,
+                      fontWeight: 700,
+                      background: badgeBg,
+                      color: badgeFg,
+                      flexShrink: 0
+                    }}
+                  >
+                    {orderIdx + 1}
+                  </span>
+                )}
               </div>
             )
           })}
         </div>
+        {config.activeVersions.length >= 1 && (
+          <div className="muted" style={{ fontSize: 9.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {config.activeVersions.slice(0, 2).map((id, idx) => {
+              const meta = bibles.find((b) => b.id === id)
+              const tag = meta?.shortName || id
+              return `${idx + 1}:${tag}${idx === 0 ? '↑' : '↓'}`
+            }).join(' · ')}
+            {config.activeVersions.length > 2 ? ` +${config.activeVersions.length - 2}` : ''}
+          </div>
+        )}
         <div className="row" style={{ gap: 3 }}>
           <button
             className="ui-btn grow"

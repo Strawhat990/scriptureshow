@@ -54,6 +54,7 @@ export class ConfigStore {
         })) as AppConfig['displays']
         // One-time migration to BibleShow classic sky-blue 4-column UI (check raw, not merged default!)
         const rawLayoutVersion = typeof raw?.uiLayoutVersion === 'number' ? raw.uiLayoutVersion : 0
+        let dirty = false
         if (rawLayoutVersion < 2) {
           merged.uiLayoutVersion = 2
           merged.nightMode = false
@@ -65,6 +66,32 @@ export class ConfigStore {
             ...merged.panels,
             voice: { ...merged.panels.voice, visible: false }
           }
+          dirty = true
+        }
+        // One-time migration to bilingual reference-matched layout defaults
+        if (rawLayoutVersion < 3) {
+          merged.uiLayoutVersion = 3
+          merged.aspect = {
+            ...merged.aspect,
+            refAllBooks: true,
+            addAcronym: false,
+            showVersionTag: true,
+            dualGapPct: 7,
+            secondaryScalePct: 88,
+            lineHeight: 1.3
+          }
+          dirty = true
+        }
+        // Strip removed dead config keys cleanly if present on disk
+        const clean = merged as unknown as Record<string, unknown>
+        for (const k of ['refAddAcronym', 'refAllBooks', 'brwFontStyle', 'customTranslations']) {
+          if (k in clean) { delete clean[k]; dirty = true }
+        }
+        if (merged.autoPlay && 'splitPos' in (merged.autoPlay as unknown as Record<string, unknown>)) {
+          delete (merged.autoPlay as unknown as Record<string, unknown>).splitPos
+          dirty = true
+        }
+        if (dirty) {
           this.atomicWrite(this.configPath, JSON.stringify(merged, null, 2))
         }
         return merged
@@ -81,13 +108,31 @@ export class ConfigStore {
       try {
         const parsed = JSON.parse(fs.readFileSync(this.themesPath, 'utf8'))
         if (Array.isArray(parsed) && parsed.length > 0) {
-          // Migrate legacy lower-third-broadcast themes to explicit box plate styles
+          // Migrate legacy lower-third-broadcast box plates & untouched legacy text sizes (72/64) to bilingual auto-fit defaults
           const ltDefault = DEFAULT_THEMES.find((t) => t.id === 'lower-third-broadcast')
-          return parsed.map((t: ThemeConfig) =>
-            t.id === 'lower-third-broadcast' && !t.refBoxStyle && ltDefault
-              ? { ...t, refBoxStyle: ltDefault.refBoxStyle, verseBoxStyle: ltDefault.verseBoxStyle }
-              : t
-          )
+          return parsed.map((t: ThemeConfig) => {
+            let next = t
+            if (next.id === 'lower-third-broadcast' && !next.refBoxStyle && ltDefault) {
+              next = { ...next, refBoxStyle: ltDefault.refBoxStyle, verseBoxStyle: ltDefault.verseBoxStyle }
+            }
+            if (next.verseStyle && (next.verseStyle.maxSize === 72 || (next.id === 'royal-blue' && next.verseStyle.maxSize <= 100))) {
+              next = { ...next, verseStyle: { ...next.verseStyle, maxSize: 150 } }
+            }
+            if (next.refStyle && (next.refStyle.maxSize === 64 || (next.id === 'royal-blue' && next.refStyle.color === '#FFFDE68A'))) {
+              next = {
+                ...next,
+                refStyle: {
+                  ...next.refStyle,
+                  maxSize: 84,
+                  color: next.refStyle.color === '#FFFDE68A' || next.refStyle.color === '#FFECECC5' ? '#FFFDE047' : next.refStyle.color
+                }
+              }
+            }
+            if (next.symmetricalLayout && (next.id === 'royal-blue' || next.id === 'classic-black') && (next.layMargin === 3 || (next.id === 'royal-blue' && next.layMargin === 0.5))) {
+              next = { ...next, layMargin: 4, layProp: 13 }
+            }
+            return next
+          })
         }
       } catch {
         this.backupCorrupt(this.themesPath)

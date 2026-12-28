@@ -140,6 +140,9 @@ export function registerIpc(deps: IpcDeps): void {
     if (patchAffectsSlideOutput(patch)) {
       display.pushUpdate('none')
     }
+    if (patch.activeVersions !== undefined || patch.aspect !== undefined || patch.tooltips !== undefined) {
+      pushConfig(saved)
+    }
     return saved
   })
 

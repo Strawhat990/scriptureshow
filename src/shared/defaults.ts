@@ -27,16 +27,16 @@ export const DEFAULT_REF_STYLE: TextStyle = {
   fontWeight: 'Bold',
   fontStyle: 'Normal',
   fontStretch: 'Normal',
-  maxSize: 64,
-  color: '#FFFFFF9C',
+  maxSize: 84,
+  color: '#FFFDE047',
   alignH: 'Center',
   alignV: 'Middle',
   decoration: 'None',
-  outlineThick: 1.5,
+  outlineThick: 1.6,
   outlineColor: '#FF000000',
-  shadowDepth: 3,
+  shadowDepth: 4,
   shadowAngle: 135,
-  shadowColor: '#C8000000',
+  shadowColor: '#E6000000',
   glowRadius: 0,
   glowColor: '#FF000000'
 }
@@ -46,18 +46,18 @@ export const DEFAULT_VERSE_STYLE: TextStyle = {
   fontWeight: 'Bold',
   fontStyle: 'Normal',
   fontStretch: 'Normal',
-  maxSize: 72,
+  maxSize: 150,
   color: '#FFFFFFFF',
   alignH: 'Center',
   alignV: 'Middle',
   decoration: 'None',
-  outlineThick: 1.5,
+  outlineThick: 1.8,
   outlineColor: '#CC000000',
   shadowDepth: 4,
   shadowAngle: 135,
-  shadowColor: '#C8000000',
-  glowRadius: 4,
-  glowColor: '#AA000000'
+  shadowColor: '#DD000000',
+  glowRadius: 3,
+  glowColor: '#88000000'
 }
 
 export const DEFAULT_ENHANCE = {
@@ -99,11 +99,11 @@ export const DEFAULT_THEMES: ThemeConfig[] = [
     effects: { ...DEFAULT_EFFECTS, vignette: 20 },
     symmetricalLayout: true,
     symRefUp: true,
-    layMargin: 3,
-    layProp: 14,
-    refBox: { left: 3, top: 3, width: 94, height: 12 },
-    verseBox: { left: 3, top: 18, width: 94, height: 78 },
-    refStyle: { ...DEFAULT_REF_STYLE, color: '#FFFDE68A' },
+    layMargin: 4,
+    layProp: 13,
+    refBox: { left: 4, top: 4, width: 92, height: 12 },
+    verseBox: { left: 4, top: 18, width: 92, height: 78 },
+    refStyle: { ...DEFAULT_REF_STYLE, color: '#FFFDE047' },
     verseStyle: { ...DEFAULT_VERSE_STYLE },
     wocStyle: { fontWeight: 'Bold', fontStyle: 'Italic', decoration: 'None', color: '#FFFFB4B4' }
   },
@@ -128,11 +128,11 @@ export const DEFAULT_THEMES: ThemeConfig[] = [
     effects: { ...DEFAULT_EFFECTS },
     symmetricalLayout: true,
     symRefUp: true,
-    layMargin: 3,
-    layProp: 12,
-    refBox: { left: 3, top: 3, width: 94, height: 11 },
-    verseBox: { left: 3, top: 16, width: 94, height: 80 },
-    refStyle: { ...DEFAULT_REF_STYLE, color: '#FFECECC5', decoration: 'Underline' },
+    layMargin: 4,
+    layProp: 13,
+    refBox: { left: 4, top: 4, width: 92, height: 12 },
+    verseBox: { left: 4, top: 18, width: 92, height: 78 },
+    refStyle: { ...DEFAULT_REF_STYLE, color: '#FFFDE047', decoration: 'Underline' },
     verseStyle: { ...DEFAULT_VERSE_STYLE, glowRadius: 5, glowColor: '#55FFFFFF' },
     wocStyle: { fontWeight: 'Bold', fontStyle: 'Italic', decoration: 'None', color: '#FFFF8A8A' }
   },
@@ -274,9 +274,13 @@ export const DEFAULT_THEMES: ThemeConfig[] = [
 ]
 
 export const DEFAULT_ASPECT: AspectConfig = {
-  addAcronym: true,
-  refAllBooks: false,
+  addAcronym: false,
+  refAllBooks: true,
   mergeRefVer: false,
+  showVersionTag: true,
+  dualGapPct: 7,
+  secondaryScalePct: 88,
+  lineHeight: 1.3,
   highlightWords: true,
   highlightColor: '#5500FF00',
   wordsOfChrist: true,
@@ -363,8 +367,7 @@ export const DEFAULT_AUTOPLAY: AutoPlayConfig = {
   textForm: 'Ⓢ⏎(Ⓑ Ⓒ:Ⓥ)',
   lineWidth: 5,
   lineColor: '#8838BDF8',
-  versions: [],
-  splitPos: 50
+  versions: []
 }
 
 export const DEFAULT_VOICE: VoiceConfig = {
@@ -430,13 +433,10 @@ export function createDefaultConfig(dataOutputDir = ''): AppConfig {
     nightMode: false,
     appFontSize: 12,
     tooltips: true,
-    refAddAcronym: true,
-    refAllBooks: false,
     brwFullChapter: true,
     brwAbcBooks: false,
     brwColorBooks: false,
     brwFontName: 'Noto Sans Tamil, Trebuchet MS, Segoe UI, sans-serif',
-    brwFontStyle: 'Regular',
     brwFontSize: 15,
     brwCustomCss: '',
     thumbArrange: 'grid',
@@ -455,9 +455,8 @@ export function createDefaultConfig(dataOutputDir = ''): AppConfig {
     windowBounds: { width: 1400, height: 780 },
     obsPort: 45880,
     obsAllowLan: false,
-    uiLayoutVersion: 2,
+    uiLayoutVersion: 3,
     lastRef: { book: 43, chapter: 3, verse: 16 },
-    customTranslations: {},
     dataOutputDir
   }
 }

@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
   applyTextForm,
+  formatReferenceHeader,
   joinVersesText,
   parseWordsOfChrist,
   splitScriptureParts
 } from '../src/shared/textFormatter'
+import { DEFAULT_ASPECT } from '../src/shared/defaults'
 
 describe('textFormatter', () => {
   it('applies BibleShow text form tokens', () => {
@@ -43,5 +45,23 @@ describe('textFormatter', () => {
       { text: 'I am the way', isWoC: true },
       { text: ', unto him.', isWoC: false }
     ])
+  })
+
+  it('formats bilingual reference header strictly in selection order with bullet separator', () => {
+    const ta = { id: 'TAIRV', shortName: 'TA', language: 'Tamil' }
+    const en = { id: 'KJV', shortName: 'KJV', language: 'English' }
+    const en2 = { id: 'ESV', shortName: 'ESV', language: 'English' }
+    const ref = { book: 1, chapter: 1, verse: 1 }
+
+    expect(formatReferenceHeader(ref, [ta, en], { ...DEFAULT_ASPECT, refAllBooks: true, addAcronym: false }))
+      .toBe('ஆதியாகமம் • Genesis 1:1')
+    expect(formatReferenceHeader(ref, [en, ta], { ...DEFAULT_ASPECT, refAllBooks: true, addAcronym: false }))
+      .toBe('Genesis • ஆதியாகமம் 1:1')
+    expect(formatReferenceHeader(ref, [en], { ...DEFAULT_ASPECT, refAllBooks: true, addAcronym: false }))
+      .toBe('Genesis 1:1')
+    expect(formatReferenceHeader(ref, [en, en2], { ...DEFAULT_ASPECT, refAllBooks: true, addAcronym: false }))
+      .toBe('Genesis 1:1')
+    expect(formatReferenceHeader(ref, [ta, en], { ...DEFAULT_ASPECT, refAllBooks: true, addAcronym: true }))
+      .toBe('ஆதியாகமம் • Genesis 1:1 (TA / KJV)')
   })
 })

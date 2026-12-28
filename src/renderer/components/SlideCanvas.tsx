@@ -1,6 +1,12 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { BoxPlateStyle, BoxRect, SlidePayload, TextStyle, ThemeConfig } from '@shared/types'
 import { argbToCss, computeThemeBoxes } from '@shared/defaults'
+import {
+  binarySearchFontSize,
+  computeBalancedSecondaryCap,
+  computeSafeInnerLayout,
+  formatTagPrefix
+} from '@shared/slideFit'
 import { parseWordsOfChrist } from '@shared/textFormatter'
 
 interface SlideCanvasProps {
@@ -11,7 +17,7 @@ interface SlideCanvasProps {
   scaleToFit?: boolean
 }
 
-export function textStyleCss(st: TextStyle, scale = 1): React.CSSProperties {
+export function textStyleCss(st: TextStyle, scale = 1, lineHeight = 1.3): React.CSSProperties {
   const rad = ((st.shadowAngle || 135) * Math.PI) / 180
   const sx = Math.cos(rad) * (st.shadowDepth || 0) * scale
   const sy = Math.sin(rad) * (st.shadowDepth || 0) * scale
@@ -36,7 +42,7 @@ export function textStyleCss(st: TextStyle, scale = 1): React.CSSProperties {
     textShadow: shadows.join(', ') || undefined,
     WebkitTextStroke: st.outlineThick > 0 ? `${(st.outlineThick * scale).toFixed(2)}px ${argbToCss(st.outlineColor)}` : undefined,
     paintOrder: 'stroke fill',
-    lineHeight: 1.22,
+    lineHeight,
     whiteSpace: 'pre-wrap',
     wordBreak: 'break-word'
   }
@@ -90,24 +96,65 @@ function highlightMatches(text: string, highlight: string, highlightCss: string)
   )
 }
 
+function renderStyledText(
+  text: string,
+  showWoC: boolean | undefined,
+  wocStyle: ThemeConfig['wocStyle'] | undefined,
+  highlightText: string | undefined,
+  highlightColor: string | undefined
+): React.ReactNode {
+  const hlCss = argbToCss(highlightColor || '#5500FF00')
+  const segments = showWoC ? parseWordsOfChrist(text) : [{ text, isWoC: false }]
+  return segments.map((seg, idx) =>
+    seg.isWoC && wocStyle ? (
+      <span
+        key={idx}
+        style={{
+          fontWeight: wocStyle.fontWeight.toLowerCase(),
+          fontStyle: wocStyle.fontStyle === 'Normal' ? 'normal' : (wocStyle.fontStyle.toLowerCase() as 'italic' | 'oblique'),
+          textDecoration: wocStyle.decoration === 'None' ? undefined : wocStyle.decoration.toLowerCase(),
+          color: wocStyle.color ? argbToCss(wocStyle.color) : '#ff9999'
+        }}
+      >
+        {highlightMatches(seg.text, highlightText || '', hlCss)}
+      </span>
+    ) : (
+      <React.Fragment key={idx}>{highlightMatches(seg.text, highlightText || '', hlCss)}</React.Fragment>
+    )
+  )
+}
+
+function fitDomBox(box: HTMLDivElement, inner: HTMLDivElement, minSize: number, maxSize: number): number {
+  const cs = getComputedStyle(box)
+  const padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0)
+  const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0)
+  const safeW = Math.max(1, box.clientWidth - padX) + 1
+  const safeH = Math.max(1, box.clientHeight - padY)
+  if (safeW <= 2 || safeH <= 1) return Math.max(10, Math.floor(minSize))
+  const best = binarySearchFontSize(minSize, maxSize, (sz) => {
+    inner.style.fontSize = `${sz}px`
+    return inner.scrollHeight <= safeH && inner.scrollWidth <= safeW
+  })
+  inner.style.fontSize = `${best}px`
+  return best
+}
+
 function AutoFitText({
   text,
+  minSize = 16,
   maxSize,
   style,
-  wocStyle,
-  showWoC,
-  highlightText,
-  highlightColor,
-  endHyphen
+  lineHeight = 1.2,
+  endHyphen,
+  dataRole
 }: {
   text: string
+  minSize?: number
   maxSize: number
   style: TextStyle
-  wocStyle?: ThemeConfig['wocStyle']
-  showWoC?: boolean
-  highlightText?: string
-  highlightColor?: string
+  lineHeight?: number
   endHyphen?: boolean
+  dataRole?: string
 }): React.JSX.Element {
   const boxRef = useRef<HTMLDivElement | null>(null)
   const innerRef = useRef<HTMLDivElement | null>(null)
@@ -117,45 +164,36 @@ function AutoFitText({
   useEffect(() => {
     const box = boxRef.current
     if (!box) return
-    const ro = new ResizeObserver(() => setBoxVersion((v) => v + 1))
-    ro.observe(box)
+    let raf = 0
     let alive = true
+    const ro = new ResizeObserver(() => {
+      if (raf) cancelAnimationFrame(raf)
+      raf = requestAnimationFrame(() => {
+        if (alive) setBoxVersion((v) => v + 1)
+      })
+    })
+    ro.observe(box)
     if (document.fonts && document.fonts.ready) {
       void document.fonts.ready.then(() => { if (alive) setBoxVersion((v) => v + 1) })
     }
     return () => {
       alive = false
+      if (raf) cancelAnimationFrame(raf)
       ro.disconnect()
     }
   }, [])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const box = boxRef.current
     const inner = innerRef.current
     if (!box || !inner || box.clientWidth <= 0 || box.clientHeight <= 0) return
-    let hi = Math.max(12, maxSize)
-    const loStart = 10
-    let lo = loStart
-    inner.style.fontSize = `${hi}px`
-    if (inner.scrollHeight <= box.clientHeight && inner.scrollWidth <= box.clientWidth) {
-      setFontSize(hi)
-      return
-    }
-    let best = loStart
-    while (lo <= hi) {
-      const mid = Math.floor((lo + hi) / 2)
-      inner.style.fontSize = `${mid}px`
-      if (inner.scrollHeight <= box.clientHeight && inner.scrollWidth <= box.clientWidth) {
-        best = mid
-        lo = mid + 1
-      } else {
-        hi = mid - 1
-      }
-    }
+    const best = fitDomBox(box, inner, minSize, Math.max(minSize, maxSize))
     setFontSize(best)
   }, [
     text,
+    minSize,
     maxSize,
+    lineHeight,
     style.fontFamily,
     style.fontWeight,
     style.fontStyle,
@@ -170,48 +208,218 @@ function AutoFitText({
 
   const justify = style.alignH === 'Left' ? 'flex-start' : style.alignH === 'Right' ? 'flex-end' : 'center'
   const align = style.alignV === 'Top' ? 'flex-start' : style.alignV === 'Bottom' ? 'flex-end' : 'center'
-  const segments = useMemo(() => (showWoC ? parseWordsOfChrist(text) : [{ text, isWoC: false }]), [text, showWoC])
-  const hlCss = argbToCss(highlightColor || '#5500FF00')
 
   return (
     <div
       ref={boxRef}
+      data-role={dataRole}
+      data-font-size={fontSize}
       style={{
         width: '100%',
         height: '100%',
         display: 'flex',
         justifyContent: justify,
         alignItems: align,
-        overflow: 'hidden'
+        overflow: 'hidden',
+        boxSizing: 'border-box',
+        padding: '0.06em 0.04em 0.1em'
       }}
     >
       <div
         ref={innerRef}
         style={{
-          ...textStyleCss(style),
+          ...textStyleCss(style, 1, lineHeight),
           fontSize: `${fontSize}px`,
+          width: '100%',
           maxWidth: '100%',
           hyphens: endHyphen ? 'none' : 'manual'
         }}
       >
-        {segments.map((seg, idx) =>
-          seg.isWoC && wocStyle ? (
-            <span
-              key={idx}
+        {text}
+      </div>
+    </div>
+  )
+}
+
+function VerseStackAutoFit({
+  lines,
+  style,
+  wocStyle,
+  showWoC,
+  showVersionTag,
+  dualGapPct,
+  secondaryScalePct,
+  lineHeight,
+  isCompactLowerThird,
+  highlightText,
+  highlightColor,
+  endHyphen
+}: {
+  lines: Array<{ version: string; label: string; text: string }>
+  style: TextStyle
+  wocStyle: ThemeConfig['wocStyle']
+  showWoC: boolean
+  showVersionTag: boolean
+  dualGapPct: number
+  secondaryScalePct: number
+  lineHeight: number
+  isCompactLowerThird: boolean
+  highlightText: string
+  highlightColor: string
+  endHyphen: boolean
+}): React.JSX.Element {
+  const zoneRef = useRef<HTMLDivElement | null>(null)
+  const boxRefs = useRef<Array<HTMLDivElement | null>>([])
+  const innerRefs = useRef<Array<HTMLDivElement | null>>([])
+  const [sizes, setSizes] = useState<number[]>([])
+  const [zoneVersion, setZoneVersion] = useState(0)
+
+  const layout = useMemo(
+    () => computeSafeInnerLayout(lines.length, dualGapPct, isCompactLowerThird),
+    [lines.length, dualGapPct, isCompactLowerThird]
+  )
+
+  const renderedContents = useMemo(
+    () =>
+      lines.map((l) => {
+        const prefix = formatTagPrefix(l.label, showVersionTag)
+        const fullText = `${prefix}${l.text}`
+        return {
+          key: `${l.version}:${l.label}`,
+          fullText,
+          node: renderStyledText(fullText, showWoC, wocStyle, highlightText, highlightColor)
+        }
+      }),
+    [lines, showVersionTag, showWoC, wocStyle, highlightText, highlightColor]
+  )
+
+  const sigKey = useMemo(
+    () => renderedContents.map((c) => `${c.key}=${c.fullText.length}:${c.fullText.slice(0, 12)}`).join('|'),
+    [renderedContents]
+  )
+
+  useEffect(() => {
+    const el = zoneRef.current
+    if (!el) return
+    let raf = 0
+    let alive = true
+    const ro = new ResizeObserver(() => {
+      if (raf) cancelAnimationFrame(raf)
+      raf = requestAnimationFrame(() => {
+        if (alive) setZoneVersion((v) => v + 1)
+      })
+    })
+    ro.observe(el)
+    if (document.fonts && document.fonts.ready) {
+      void document.fonts.ready.then(() => { if (alive) setZoneVersion((v) => v + 1) })
+    }
+    return () => {
+      alive = false
+      if (raf) cancelAnimationFrame(raf)
+      ro.disconnect()
+    }
+  }, [])
+
+  // Two-pass deterministic binary-search balancer (before paint -> zero flicker)
+  useLayoutEffect(() => {
+    if (!lines.length) {
+      setSizes([])
+      return
+    }
+    const maxCap = Math.max(24, style.maxSize || 150)
+    const minPrimary = isCompactLowerThird ? 16 : 20
+    const minSecondary = isCompactLowerThird ? 14 : 18
+    const nextSizes: number[] = []
+    let primaryFitted = maxCap
+
+    for (let i = 0; i < lines.length; i++) {
+      const box = boxRefs.current[i]
+      const inner = innerRefs.current[i]
+      if (!box || !inner || box.clientWidth <= 0 || box.clientHeight <= 0) {
+        nextSizes.push(i === 0 ? Math.min(maxCap, 72) : Math.min(maxCap, 58))
+        continue
+      }
+      if (i === 0) {
+        primaryFitted = fitDomBox(box, inner, minPrimary, maxCap)
+        nextSizes.push(primaryFitted)
+      } else {
+        const cap = computeBalancedSecondaryCap(primaryFitted, maxCap, secondaryScalePct, minSecondary)
+        nextSizes.push(fitDomBox(box, inner, minSecondary, cap))
+      }
+    }
+    setSizes(nextSizes)
+  }, [
+    sigKey,
+    lines.length,
+    dualGapPct,
+    secondaryScalePct,
+    lineHeight,
+    isCompactLowerThird,
+    style.maxSize,
+    style.fontFamily,
+    style.fontWeight,
+    style.fontStyle,
+    style.fontStretch,
+    style.outlineThick,
+    style.decoration,
+    style.alignH,
+    style.alignV,
+    endHyphen,
+    zoneVersion
+  ])
+
+  const justify = style.alignH === 'Left' ? 'flex-start' : style.alignH === 'Right' ? 'flex-end' : 'center'
+  const align = style.alignV === 'Top' ? 'flex-start' : style.alignV === 'Bottom' ? 'flex-end' : 'center'
+
+  return (
+    <div
+      ref={zoneRef}
+      data-role="verse-zone"
+      data-gap-pct={layout.gapPct}
+      style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden' }}
+    >
+      {lines.map((l, i) => {
+        const slot = layout.slots[i]
+        if (!slot) return null
+        const fs = sizes[i] ?? (i === 0 ? Math.min(style.maxSize || 150, 72) : Math.min(style.maxSize || 150, 58))
+        const role = i === 0 ? 'primary' : i === 1 ? 'secondary' : `extra-${i + 1}`
+        return (
+          <div
+            key={`${l.version}_${i}`}
+            ref={(el) => { boxRefs.current[i] = el }}
+            data-role="verse-block"
+            data-slot={role}
+            data-version={l.version}
+            data-font-size={fs}
+            style={{
+              position: 'absolute',
+              left: 0,
+              right: 0,
+              top: `${slot.topPct}%`,
+              height: `${slot.heightPct}%`,
+              display: 'flex',
+              justifyContent: justify,
+              alignItems: align,
+              overflow: 'hidden',
+              boxSizing: 'border-box',
+              padding: '0.08em 0.06em 0.12em'
+            }}
+          >
+            <div
+              ref={(el) => { innerRefs.current[i] = el }}
               style={{
-                fontWeight: wocStyle.fontWeight.toLowerCase(),
-                fontStyle: wocStyle.fontStyle === 'Normal' ? 'normal' : (wocStyle.fontStyle.toLowerCase() as 'italic' | 'oblique'),
-                textDecoration: wocStyle.decoration === 'None' ? undefined : wocStyle.decoration.toLowerCase(),
-                color: wocStyle.color ? argbToCss(wocStyle.color) : '#ff9999'
+                ...textStyleCss(style, 1, lineHeight),
+                fontSize: `${fs}px`,
+                width: '100%',
+                maxWidth: '100%',
+                hyphens: endHyphen ? 'none' : 'manual'
               }}
             >
-              {highlightMatches(seg.text, highlightText || '', hlCss)}
-            </span>
-          ) : (
-            <React.Fragment key={idx}>{highlightMatches(seg.text, highlightText || '', hlCss)}</React.Fragment>
-          )
-        )}
-      </div>
+              {renderedContents[i]?.node}
+            </div>
+          </div>
+        )
+      })}
     </div>
   )
 }
@@ -241,6 +449,11 @@ export function SlideCanvas({ slide, editableLayout, onChangeBoxes, ndiFrameData
   const picSrc = toMediaSrc(th.bgPicUrl, th.bgPicPath)
   const vidSrc = toMediaSrc(th.bgVidUrl, th.bgVidPath)
 
+  const lineHeight = slide.aspect.lineHeight || 1.3
+  const dualGapPct = typeof slide.aspect.dualGapPct === 'number' ? slide.aspect.dualGapPct : 7
+  const secondaryScalePct = typeof slide.aspect.secondaryScalePct === 'number' ? slide.aspect.secondaryScalePct : 88
+  const showVersionTag = slide.aspect.showVersionTag !== false && !slide.aspect.mergeRefVer
+
   useEffect(() => {
     setMediaErr(null)
   }, [th.background, picSrc, vidSrc])
@@ -258,6 +471,7 @@ export function SlideCanvas({ slide, editableLayout, onChangeBoxes, ndiFrameData
     }
     const el = wrapRef.current
     if (!el) return
+    let raf = 0
     const recalc = () => {
       if (el.clientWidth <= 0 || el.clientHeight <= 0) return
       const sx = el.clientWidth / canvasW
@@ -265,9 +479,15 @@ export function SlideCanvas({ slide, editableLayout, onChangeBoxes, ndiFrameData
       setScale(Math.max(0.05, Math.min(sx, sy)))
     }
     recalc()
-    const ro = new ResizeObserver(recalc)
+    const ro = new ResizeObserver(() => {
+      if (raf) cancelAnimationFrame(raf)
+      raf = requestAnimationFrame(recalc)
+    })
     ro.observe(el)
-    return () => ro.disconnect()
+    return () => {
+      if (raf) cancelAnimationFrame(raf)
+      ro.disconnect()
+    }
   }, [scaleToFit, canvasW, canvasH])
 
   useEffect(() => {
@@ -348,9 +568,13 @@ export function SlideCanvas({ slide, editableLayout, onChangeBoxes, ndiFrameData
     }
   }
 
-  const verseText = slide.scriptureLines.map((l) => l.text).join('\n')
-  const refPlateStyle = plateCss(th.refBoxStyle, 20, 0)
-  const versePlateStyle = plateCss(th.verseBoxStyle, 24, 0)
+  const displayLines = slide.scriptureLines.length
+    ? slide.scriptureLines
+    : editableLayout
+      ? [{ version: 'PREVIEW', label: 'KJV', text: 'Scripture Text' }]
+      : []
+  const refPlateStyle = plateCss(th.refBoxStyle, 16, 0)
+  const versePlateStyle = plateCss(th.verseBoxStyle, 16, 0)
 
   return (
     <div
@@ -427,7 +651,7 @@ export function SlideCanvas({ slide, editableLayout, onChangeBoxes, ndiFrameData
           )}
         </div>
 
-        {/* Media error badge (operator clarity) */}
+        {/* Media error badge */}
         {mediaErr && (
           <div style={{ position: 'absolute', top: 20, right: 20, background: 'rgba(185,28,28,0.9)', color: '#fff', padding: '10px 18px', borderRadius: 10, fontSize: 24, fontWeight: 700, zIndex: 20 }}>
             {mediaErr}
@@ -454,7 +678,7 @@ export function SlideCanvas({ slide, editableLayout, onChangeBoxes, ndiFrameData
         {/* Text Layer */}
         {!slide.blankOnly && (
           <div style={{ position: 'absolute', inset: 0, transform: trTransform, filter: trFilter, clipPath: trClipPath, transition: `transform ${dur}s ease, filter ${dur}s ease, clip-path ${dur}s ease` }}>
-            {/* Reference Box */}
+            {/* Top Reference Header */}
             {(slide.referenceText || editableLayout) && (
               <div
                 onMouseDown={(e) => {
@@ -470,6 +694,7 @@ export function SlideCanvas({ slide, editableLayout, onChangeBoxes, ndiFrameData
                   top: `${boxes.refBox.top}%`,
                   width: `${boxes.refBox.width}%`,
                   height: `${boxes.refBox.height}%`,
+                  boxSizing: 'border-box',
                   ...refPlateStyle,
                   border: editableLayout ? '3px dashed #38bdf8' : refPlateStyle.border,
                   cursor: editableLayout ? 'move' : undefined
@@ -477,9 +702,12 @@ export function SlideCanvas({ slide, editableLayout, onChangeBoxes, ndiFrameData
               >
                 <AutoFitText
                   text={slide.referenceText || 'Reference'}
+                  minSize={18}
                   maxSize={th.refStyle.maxSize}
                   style={th.refStyle}
+                  lineHeight={1.2}
                   endHyphen={slide.aspect.endHyphen}
+                  dataRole="ref-header"
                 />
                 {editableLayout && (
                   <div
@@ -495,7 +723,7 @@ export function SlideCanvas({ slide, editableLayout, onChangeBoxes, ndiFrameData
               </div>
             )}
 
-            {/* Verse Box */}
+            {/* Verse Zone (Single expands 100%, Dual has Primary / Guaranteed Gap / Secondary) */}
             <div
               onMouseDown={(e) => {
                 if (!editableLayout) return
@@ -510,17 +738,22 @@ export function SlideCanvas({ slide, editableLayout, onChangeBoxes, ndiFrameData
                 top: `${boxes.verseBox.top}%`,
                 width: `${boxes.verseBox.width}%`,
                 height: `${boxes.verseBox.height}%`,
+                boxSizing: 'border-box',
                 ...versePlateStyle,
                 border: editableLayout ? '3px dashed #fbbf24' : versePlateStyle.border,
                 cursor: editableLayout ? 'move' : undefined
               }}
             >
-              <AutoFitText
-                text={verseText || (editableLayout ? 'Scripture Text' : '')}
-                maxSize={th.verseStyle.maxSize}
+              <VerseStackAutoFit
+                lines={displayLines}
                 style={th.verseStyle}
                 wocStyle={th.wocStyle}
                 showWoC={slide.aspect.wordsOfChrist}
+                showVersionTag={showVersionTag}
+                dualGapPct={dualGapPct}
+                secondaryScalePct={secondaryScalePct}
+                lineHeight={lineHeight}
+                isCompactLowerThird={Boolean(th.isLowerThird)}
                 highlightText={slide.highlightText}
                 highlightColor={slide.aspect.highlightColor}
                 endHyphen={slide.aspect.endHyphen}
@@ -546,14 +779,18 @@ export function SlideCanvas({ slide, editableLayout, onChangeBoxes, ndiFrameData
                   left: `${slide.copyright.box.left}%`,
                   top: `${slide.copyright.box.top}%`,
                   width: `${slide.copyright.box.width}%`,
-                  height: `${slide.copyright.box.height}%`
+                  height: `${slide.copyright.box.height}%`,
+                  boxSizing: 'border-box'
                 }}
               >
                 <AutoFitText
                   text={slide.copyrightText || slide.scriptureLines[0]?.version || ''}
+                  minSize={10}
                   maxSize={slide.copyright.style.maxSize}
                   style={slide.copyright.style}
+                  lineHeight={1.2}
                   endHyphen={slide.aspect.endHyphen}
+                  dataRole="copyright"
                 />
               </div>
             )}

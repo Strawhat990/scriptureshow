@@ -244,6 +244,10 @@ export interface AspectConfig {
   addAcronym: boolean
   refAllBooks: boolean
   mergeRefVer: boolean
+  showVersionTag: boolean
+  dualGapPct: number // 0..15 % vertical blank gap between Primary & Secondary
+  secondaryScalePct: number // 60..100 % Secondary max cap relative to Primary
+  lineHeight: number // 1.15..1.50 Indic-safe line height
   highlightWords: boolean
   highlightColor: string
   wordsOfChrist: boolean
@@ -312,7 +316,6 @@ export interface AutoPlayConfig {
   lineWidth: number
   lineColor: string
   versions: string[]
-  splitPos: number
 }
 
 export interface SkinColors {
@@ -407,13 +410,10 @@ export interface AppConfig {
   nightMode: boolean
   appFontSize: number
   tooltips: boolean
-  refAddAcronym: boolean
-  refAllBooks: boolean
   brwFullChapter: boolean
   brwAbcBooks: boolean
   brwColorBooks?: boolean
   brwFontName: string
-  brwFontStyle: string
   brwFontSize: number
   brwCustomCss: string
   thumbArrange: 'grid' | 'horizontal' | 'vertical'
@@ -434,7 +434,6 @@ export interface AppConfig {
   obsAllowLan?: boolean
   uiLayoutVersion?: number
   lastRef: VerseRef
-  customTranslations: Record<string, Record<string, string>>
   dataOutputDir: string
 }
 

@@ -184,6 +184,40 @@ export function App(): React.JSX.Element {
     document.body.classList.toggle('bs-night', config.nightMode)
   }, [config])
 
+  // Real tooltip toggle wiring (suppress/restore native title attributes when tooltips disabled)
+  useEffect(() => {
+    if (!config) return
+    const enabled = config.tooltips
+    const onOver = (e: MouseEvent) => {
+      let el = e.target as HTMLElement | null
+      while (el) {
+        if (!enabled) {
+          const t = el.getAttribute('title')
+          if (t !== null) {
+            el.setAttribute('data-bs-saved-title', t)
+            el.removeAttribute('title')
+          }
+        } else {
+          const saved = el.getAttribute('data-bs-saved-title')
+          if (saved !== null) {
+            el.setAttribute('title', saved)
+            el.removeAttribute('data-bs-saved-title')
+          }
+        }
+        el = el.parentElement
+      }
+    }
+    if (enabled) {
+      document.querySelectorAll('[data-bs-saved-title]').forEach((node) => {
+        const s = node.getAttribute('data-bs-saved-title')
+        if (s !== null) node.setAttribute('title', s)
+        node.removeAttribute('data-bs-saved-title')
+      })
+    }
+    document.addEventListener('mouseover', onOver, true)
+    return () => document.removeEventListener('mouseover', onOver, true)
+  }, [config?.tooltips])
+
   const saveConfig = useCallback((patch: Partial<AppConfig>) => {
     setConfig((prev) => (prev ? { ...prev, ...patch } : prev))
     void window.scriptureShow.saveConfig(patch).catch((err) => {

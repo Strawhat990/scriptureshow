@@ -11,9 +11,10 @@ interface Props {
   onSaveConfig: (patch: Partial<AppConfig>) => void
   onSetVerseList: (refs: VerseRef[]) => void
   onShow: (ref: VerseRef) => void
+  onNotify?: (msg: string) => void
 }
 
-export function AutoPlayPanel({ config, themes, state, onSaveConfig, onSetVerseList, onShow }: Props): React.JSX.Element {
+export function AutoPlayPanel({ config, themes, state, onSaveConfig, onSetVerseList, onShow, onNotify }: Props): React.JSX.Element {
   const [dbs, setDbs] = useState<string[]>([])
   const [topics, setTopics] = useState<string[]>([])
   const ap = config.autoPlay
@@ -51,7 +52,26 @@ export function AutoPlayPanel({ config, themes, state, onSaveConfig, onSetVerseL
             <select className="grow" value={ap.database} onChange={(e) => update({ database: e.target.value, topic: '' })}>
               {dbs.map((d) => <option key={d} value={d}>{d}</option>)}
             </select>
-            <button className="ui-btn" style={{ padding: '3px 6px' }} onClick={() => window.scriptureShow.importVdbDialog()} title="Import .vdb">
+            <button
+              className="ui-btn"
+              style={{ padding: '3px 6px' }}
+              onClick={async () => {
+                try {
+                  const count = await window.scriptureShow.importVdbDialog()
+                  if (count && count > 0) {
+                    const list = await window.scriptureShow.listVerseDbs() as string[]
+                    setDbs(list)
+                    if (ap.database) {
+                      setTopics(await window.scriptureShow.listTopics(ap.database))
+                    }
+                    onNotify?.(`Imported ${count} verse database entry/entries.`)
+                  }
+                } catch (err) {
+                  onNotify?.(`Verse DB import failed: ${err instanceof Error ? err.message : String(err)}`)
+                }
+              }}
+              title="Import .vdb"
+            >
               <Plus size={12} />
             </button>
           </div>
@@ -71,10 +91,16 @@ export function AutoPlayPanel({ config, themes, state, onSaveConfig, onSetVerseL
         <button className="ui-btn" onClick={() => onSetVerseList([...state.verseList, { ...state.previewRef }])}><Plus size={11} /> Add Current</button>
         <button className="ui-btn" onClick={() => onSetVerseList([])}>Clear</button>
         <button className="ui-btn" title="Load .vls (Ctrl-click to append)" onClick={async (e) => {
-          const refs = await window.scriptureShow.loadVlsDialog(e.ctrlKey)
-          if (refs) onSetVerseList(refs)
+          try {
+            const refs = await window.scriptureShow.loadVlsDialog(e.ctrlKey)
+            if (refs) onSetVerseList(refs)
+          } catch (err) {
+            onNotify?.(`Load .vls failed: ${err instanceof Error ? err.message : String(err)}`)
+          }
         }}><FolderOpen size={11} /> Load .vls</button>
-        <button className="ui-btn" title="Save VerseList (.vls)" onClick={() => window.scriptureShow.saveVlsDialog(state.verseList)}><Save size={11} /> Save .vls</button>
+        <button className="ui-btn" title="Save VerseList (.vls)" onClick={() => {
+          void window.scriptureShow.saveVlsDialog(state.verseList).catch((err) => onNotify?.(`Save .vls failed: ${err instanceof Error ? err.message : String(err)}`))
+        }}><Save size={11} /> Save .vls</button>
       </div>
 
       <div className="white-box" style={{ minHeight: 74, maxHeight: 112, padding: 2 }}>
@@ -105,8 +131,12 @@ export function AutoPlayPanel({ config, themes, state, onSaveConfig, onSetVerseL
         <button className="ui-btn" onClick={() => window.scriptureShow.autoPlayStep(1)} title="Next verse"><ChevronDown size={13} /></button>
       </div>
       <div className="row" style={{ gap: 4 }}>
-        <button className="ui-btn grow" onClick={() => window.scriptureShow.loadPlsDialog()}><FolderOpen size={11} /> Open PlayList (.pls)</button>
-        <button className="ui-btn grow" onClick={() => window.scriptureShow.savePlsDialog()}><Save size={11} /> Save PlayList (.pls)</button>
+        <button className="ui-btn grow" onClick={() => {
+          void window.scriptureShow.loadPlsDialog().catch((err) => onNotify?.(`Load .pls failed: ${err instanceof Error ? err.message : String(err)}`))
+        }}><FolderOpen size={11} /> Open PlayList (.pls)</button>
+        <button className="ui-btn grow" onClick={() => {
+          void window.scriptureShow.savePlsDialog().catch((err) => onNotify?.(`Save .pls failed: ${err instanceof Error ? err.message : String(err)}`))
+        }}><Save size={11} /> Save PlayList (.pls)</button>
       </div>
 
       {/* Timing & Settings */}
