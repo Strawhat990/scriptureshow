@@ -1,7 +1,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { app, BrowserWindow, globalShortcut, session } from 'electron'
+import { app, BrowserWindow, globalShortcut, screen, session } from 'electron'
 import type { AppConfig, ThemeConfig } from '@shared/types'
+import { clampWindowBoundsToDisplays, computeAutoUiScale } from '@shared/displayUtils'
 import { ConfigStore } from './configStore'
 import { BibleDatabase } from './bibleDb'
 import { MediaManager } from './mediaManager'
@@ -35,6 +36,8 @@ try {
 
 let mainWindow: BrowserWindow | null = null
 let ndiMonWindow: BrowserWindow | null = null
+let lastMainDisplayId: number | null = null
+let screenBoundsTimer: NodeJS.Timeout | null = null
 let store: ConfigStore
 let bibleDb: BibleDatabase
 let media: MediaManager
@@ -124,15 +127,61 @@ function pushThemes(themes: ThemeConfig[]): void {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('themes:update', themes)
 }
 
+function applyMainWindowZoom(): void {
+  if (!mainWindow || mainWindow.isDestroyed() || !store) return
+  const cfg = store.config
+  let factor = 1
+  if (cfg.uiScaleMode === 'manual') {
+    factor = Math.max(0.85, Math.min(1.5, (cfg.uiScalePct || 100) / 100))
+  } else {
+    const disp = screen.getDisplayMatching(mainWindow.getBounds())
+    factor = computeAutoUiScale(disp.workArea.width, disp.workArea.height)
+  }
+  try {
+    const cur = mainWindow.webContents.getZoomFactor()
+    if (Math.abs(cur - factor) > 0.01) {
+      mainWindow.webContents.setZoomFactor(factor)
+    }
+  } catch {}
+}
+
+function reclampMainWindowToDisplays(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  if (!mainWindow.isMaximized() && !mainWindow.isFullScreen()) {
+    const cur = mainWindow.getBounds()
+    const safe = clampWindowBoundsToDisplays(
+      { ...cur, isMaximized: false },
+      screen.getAllDisplays(),
+      screen.getPrimaryDisplay().workArea
+    )
+    if (safe.x !== cur.x || safe.y !== cur.y || safe.width !== cur.width || safe.height !== cur.height) {
+      mainWindow.setBounds({ x: safe.x, y: safe.y, width: safe.width, height: safe.height })
+    }
+  }
+  applyMainWindowZoom()
+}
+
+const onMainDisplayChange = (): void => {
+  if (screenBoundsTimer) clearTimeout(screenBoundsTimer)
+  screenBoundsTimer = setTimeout(() => {
+    screenBoundsTimer = null
+    reclampMainWindowToDisplays()
+  }, 200)
+}
+
 function createMainWindow(): void {
-  const b = store.config.windowBounds
+  const safe = clampWindowBoundsToDisplays(
+    store.config.windowBounds,
+    screen.getAllDisplays(),
+    screen.getPrimaryDisplay().workArea
+  )
   mainWindow = new BrowserWindow({
-    width: b.width || 1400,
-    height: b.height || 780,
-    x: b.x,
-    y: b.y,
-    minWidth: 1024,
-    minHeight: 640,
+    width: safe.width,
+    height: safe.height,
+    x: safe.x,
+    y: safe.y,
+    minWidth: Math.min(1024, screen.getPrimaryDisplay().workArea.width),
+    minHeight: Math.min(640, screen.getPrimaryDisplay().workArea.height),
     frame: false,
     titleBarStyle: 'hidden',
     backgroundColor: store.config.nightMode ? '#0f172a' : '#dbeafe',
@@ -149,6 +198,14 @@ function createMainWindow(): void {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.reload()
   })
 
+  mainWindow.webContents.on('did-finish-load', () => {
+    applyMainWindowZoom()
+  })
+  if (safe.isMaximized) {
+    mainWindow.maximize()
+  }
+  lastMainDisplayId = screen.getDisplayMatching(mainWindow.getBounds()).id
+
   if (process.env.ELECTRON_RENDERER_URL) {
     void mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL)
   } else {
@@ -160,13 +217,25 @@ function createMainWindow(): void {
     if (resizeTimer) clearTimeout(resizeTimer)
     resizeTimer = setTimeout(() => {
       if (!mainWindow || mainWindow.isDestroyed() || mainWindow.isFullScreen()) return
-      const [width, height] = mainWindow.getSize()
-      const [x, y] = mainWindow.getPosition()
-      store.saveConfig({ windowBounds: { width, height, x, y } })
+      const isMax = mainWindow.isMaximized()
+      const dispId = screen.getDisplayMatching(mainWindow.getBounds()).id
+      if (dispId !== lastMainDisplayId) {
+        lastMainDisplayId = dispId
+        applyMainWindowZoom()
+      }
+      if (isMax) {
+        store.saveConfig({ windowBounds: { ...store.config.windowBounds, isMaximized: true } })
+      } else {
+        const [width, height] = mainWindow.getSize()
+        const [x, y] = mainWindow.getPosition()
+        store.saveConfig({ windowBounds: { width, height, x, y, isMaximized: false } })
+      }
     }, 300)
   }
   mainWindow.on('resized', persistBounds)
   mainWindow.on('moved', persistBounds)
+  mainWindow.on('maximize', persistBounds)
+  mainWindow.on('unmaximize', persistBounds)
   mainWindow.on('closed', () => {
     if (resizeTimer) clearTimeout(resizeTimer)
     mainWindow = null
@@ -232,6 +301,15 @@ function cleanupResources(): void {
     clearTimeout(updateCheckTimer)
     updateCheckTimer = null
   }
+  if (screenBoundsTimer) {
+    clearTimeout(screenBoundsTimer)
+    screenBoundsTimer = null
+  }
+  try {
+    screen.removeListener('display-added', onMainDisplayChange)
+    screen.removeListener('display-removed', onMainDisplayChange)
+    screen.removeListener('display-metrics-changed', onMainDisplayChange)
+  } catch {}
   globalShortcut.unregisterAll()
   display?.closeAll()
   voice?.stop()
@@ -354,10 +432,14 @@ app.whenReady().then(async () => {
     pushConfig,
     pushThemes,
     syncNdiReceivers,
+    applyMainWindowZoom,
     nextInstanceNumber: instanceNumber + 1
   })
 
   createMainWindow()
+  screen.on('display-added', onMainDisplayChange)
+  screen.on('display-removed', onMainDisplayChange)
+  screen.on('display-metrics-changed', onMainDisplayChange)
   display.syncDisplayOutputs()
   syncNdiReceivers()
   display.pushUpdate('none')

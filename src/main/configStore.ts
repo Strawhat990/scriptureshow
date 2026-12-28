@@ -82,6 +82,15 @@ export class ConfigStore {
           }
           dirty = true
         }
+        // One-time migration to standalone Voice panel visible by default
+        if (rawLayoutVersion < 4) {
+          merged.uiLayoutVersion = 4
+          merged.panels = {
+            ...merged.panels,
+            voice: { ...merged.panels.voice, visible: true }
+          }
+          dirty = true
+        }
         // Strip removed dead config keys cleanly if present on disk
         const clean = merged as unknown as Record<string, unknown>
         for (const k of ['refAddAcronym', 'refAllBooks', 'brwFontStyle', 'customTranslations']) {

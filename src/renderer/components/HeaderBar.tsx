@@ -11,7 +11,8 @@ const PANEL_BUTTONS: Array<[PanelId, string]> = [
   ['opt', 'Options'],
   ['prg', 'Program'],
   ['src', 'Search'],
-  ['hst', 'History']
+  ['hst', 'History'],
+  ['voice', 'Voice']
 ]
 
 interface Props {

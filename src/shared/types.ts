@@ -286,6 +286,7 @@ export interface DisplayConfig {
   screenIndex: number
   screenId?: number
   aspectMode?: DisplayAspectMode
+  outputResolution?: 'auto' | '1080p' | '1440p'
   coverage: DisplayCoverage
   left: number
   top: number
@@ -411,6 +412,8 @@ export interface AppConfig {
   alwaysOnTop: boolean
   nightMode: boolean
   appFontSize: number
+  uiScaleMode?: 'auto' | 'manual'
+  uiScalePct?: number
   tooltips: boolean
   brwFullChapter: boolean
   brwAbcBooks: boolean
@@ -431,7 +434,7 @@ export interface AppConfig {
   voice: VoiceConfig
   ndiMon: NdiMonConfig
   panels: Record<PanelId, PanelRect>
-  windowBounds: { width: number; height: number; x?: number; y?: number }
+  windowBounds: { width: number; height: number; x?: number; y?: number; isMaximized?: boolean }
   obsPort: number
   obsAllowLan?: boolean
   uiLayoutVersion?: number

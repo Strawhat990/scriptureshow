@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { BoxPlateStyle, BoxRect, SlidePayload, TextStyle, ThemeConfig } from '@shared/types'
 import { argbToCss, computeThemeBoxes } from '@shared/defaults'
+import { computeCanvasScale } from '@shared/displayUtils'
 import {
   binarySearchFontSize,
   computeBalancedSecondaryCap,
@@ -64,15 +65,15 @@ function buildFilterCss(theme: ThemeConfig): string {
   return parts.join(' ') || 'none'
 }
 
-function plateCss(plate?: BoxPlateStyle, fallbackPadX = 20, fallbackPadY = 0): React.CSSProperties {
+function plateCss(plate?: BoxPlateStyle, fallbackPadX = 20, fallbackPadY = 0, resScale = 1): React.CSSProperties {
   if (!plate) {
-    return { padding: `${fallbackPadY}px ${fallbackPadX}px` }
+    return { padding: `${Math.round(fallbackPadY * resScale)}px ${Math.round(fallbackPadX * resScale)}px` }
   }
   return {
     background: plate.background || undefined,
-    borderRadius: plate.borderRadius > 0 ? `${plate.borderRadius}px` : undefined,
-    border: plate.borderThick > 0 ? `${plate.borderThick}px solid ${argbToCss(plate.borderColor)}` : undefined,
-    padding: `${plate.paddingY}px ${plate.paddingX}px`
+    borderRadius: plate.borderRadius > 0 ? `${Math.round(plate.borderRadius * resScale)}px` : undefined,
+    border: plate.borderThick > 0 ? `${Number((plate.borderThick * resScale).toFixed(2))}px solid ${argbToCss(plate.borderColor)}` : undefined,
+    padding: `${Math.round(plate.paddingY * resScale)}px ${Math.round(plate.paddingX * resScale)}px`
   }
 }
 
@@ -144,6 +145,7 @@ function AutoFitText({
   minSize = 16,
   maxSize,
   style,
+  resScale = 1,
   lineHeight = 1.2,
   endHyphen,
   dataRole
@@ -152,6 +154,7 @@ function AutoFitText({
   minSize?: number
   maxSize: number
   style: TextStyle
+  resScale?: number
   lineHeight?: number
   endHyphen?: boolean
   dataRole?: string
@@ -228,7 +231,7 @@ function AutoFitText({
       <div
         ref={innerRef}
         style={{
-          ...textStyleCss(style, 1, lineHeight),
+          ...textStyleCss(style, resScale, lineHeight),
           fontSize: `${fontSize}px`,
           width: '100%',
           maxWidth: '100%',
@@ -250,6 +253,7 @@ function VerseStackAutoFit({
   dualGapPct,
   secondaryScalePct,
   lineHeight,
+  resScale = 1,
   isCompactLowerThird,
   highlightText,
   highlightColor,
@@ -263,6 +267,7 @@ function VerseStackAutoFit({
   dualGapPct: number
   secondaryScalePct: number
   lineHeight: number
+  resScale?: number
   isCompactLowerThird: boolean
   highlightText: string
   highlightColor: string
@@ -326,9 +331,9 @@ function VerseStackAutoFit({
       setSizes([])
       return
     }
-    const maxCap = Math.max(24, style.maxSize || 150)
-    const minPrimary = isCompactLowerThird ? 16 : 20
-    const minSecondary = isCompactLowerThird ? 14 : 18
+    const maxCap = Math.max(24, Math.round((style.maxSize || 150) * resScale))
+    const minPrimary = Math.round((isCompactLowerThird ? 16 : 20) * resScale)
+    const minSecondary = Math.round((isCompactLowerThird ? 14 : 18) * resScale)
     const nextSizes: number[] = []
     let primaryFitted = maxCap
 
@@ -336,7 +341,7 @@ function VerseStackAutoFit({
       const box = boxRefs.current[i]
       const inner = innerRefs.current[i]
       if (!box || !inner || box.clientWidth <= 0 || box.clientHeight <= 0) {
-        nextSizes.push(i === 0 ? Math.min(maxCap, 72) : Math.min(maxCap, 58))
+        nextSizes.push(i === 0 ? Math.min(maxCap, Math.round(72 * resScale)) : Math.min(maxCap, Math.round(58 * resScale)))
         continue
       }
       if (i === 0) {
@@ -354,6 +359,7 @@ function VerseStackAutoFit({
     dualGapPct,
     secondaryScalePct,
     lineHeight,
+    resScale,
     isCompactLowerThird,
     style.maxSize,
     style.fontFamily,
@@ -408,7 +414,7 @@ function VerseStackAutoFit({
             <div
               ref={(el) => { innerRefs.current[i] = el }}
               style={{
-                ...textStyleCss(style, 1, lineHeight),
+                ...textStyleCss(style, resScale, lineHeight),
                 fontSize: `${fs}px`,
                 width: '100%',
                 maxWidth: '100%',
@@ -444,6 +450,7 @@ export function SlideCanvas({ slide, editableLayout, onChangeBoxes, ndiFrameData
   const th = slide.theme
   const canvasW = slide.canvasWidth || 1920
   const canvasH = slide.canvasHeight || 1080
+  const resScale = computeCanvasScale(canvasW, canvasH)
   const computedBoxes = computeThemeBoxes(th)
   const boxes = draftBoxes ?? computedBoxes
   const picSrc = toMediaSrc(th.bgPicUrl, th.bgPicPath)
@@ -573,8 +580,8 @@ export function SlideCanvas({ slide, editableLayout, onChangeBoxes, ndiFrameData
     : editableLayout
       ? [{ version: 'PREVIEW', label: 'KJV', text: 'Scripture Text' }]
       : []
-  const refPlateStyle = plateCss(th.refBoxStyle, 16, 0)
-  const versePlateStyle = plateCss(th.verseBoxStyle, 16, 0)
+  const refPlateStyle = plateCss(th.refBoxStyle, 16, 0, resScale)
+  const versePlateStyle = plateCss(th.verseBoxStyle, 16, 0, resScale)
 
   return (
     <div
@@ -598,8 +605,8 @@ export function SlideCanvas({ slide, editableLayout, onChangeBoxes, ndiFrameData
           transformOrigin: 'center center',
           position: 'relative',
           overflow: 'hidden',
-          border: th.bgBorderThick > 0 ? `${th.bgBorderThick}px solid ${argbToCss(th.bgBorderColor)}` : undefined,
-          borderRadius: th.bgBorderRadius > 0 ? `${th.bgBorderRadius}px` : undefined,
+          border: th.bgBorderThick > 0 ? `${Number((th.bgBorderThick * resScale).toFixed(2))}px solid ${argbToCss(th.bgBorderColor)}` : undefined,
+          borderRadius: th.bgBorderRadius > 0 ? `${Math.round(th.bgBorderRadius * resScale)}px` : undefined,
           opacity: hidden ? 0 : animClass === 'entering' && slide.transitionEffect !== 'None' ? 0.15 : 1,
           transition: `opacity ${dur}s ease, transform ${dur}s ease, filter ${dur}s ease`,
           flexShrink: 0
@@ -702,9 +709,10 @@ export function SlideCanvas({ slide, editableLayout, onChangeBoxes, ndiFrameData
               >
                 <AutoFitText
                   text={slide.referenceText || 'Reference'}
-                  minSize={18}
-                  maxSize={th.refStyle.maxSize}
+                  minSize={Math.round(18 * resScale)}
+                  maxSize={Math.round(th.refStyle.maxSize * resScale)}
                   style={th.refStyle}
+                  resScale={resScale}
                   lineHeight={1.2}
                   endHyphen={slide.aspect.endHyphen}
                   dataRole="ref-header"
@@ -753,6 +761,7 @@ export function SlideCanvas({ slide, editableLayout, onChangeBoxes, ndiFrameData
                 dualGapPct={dualGapPct}
                 secondaryScalePct={secondaryScalePct}
                 lineHeight={lineHeight}
+                resScale={resScale}
                 isCompactLowerThird={Boolean(th.isLowerThird)}
                 highlightText={slide.highlightText}
                 highlightColor={slide.aspect.highlightColor}
@@ -785,9 +794,10 @@ export function SlideCanvas({ slide, editableLayout, onChangeBoxes, ndiFrameData
               >
                 <AutoFitText
                   text={slide.copyrightText || slide.scriptureLines[0]?.version || ''}
-                  minSize={10}
-                  maxSize={slide.copyright.style.maxSize}
+                  minSize={Math.round(10 * resScale)}
+                  maxSize={Math.round(slide.copyright.style.maxSize * resScale)}
                   style={slide.copyright.style}
+                  resScale={resScale}
                   lineHeight={1.2}
                   endHyphen={slide.aspect.endHyphen}
                   dataRole="copyright"

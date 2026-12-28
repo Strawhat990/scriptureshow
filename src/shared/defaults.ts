@@ -327,25 +327,25 @@ export const DEFAULT_TRANSITIONS: TransitionsConfig = {
 export const DEFAULT_DISPLAYS: [DisplayConfig, DisplayConfig, DisplayConfig, DisplayConfig] = [
   {
     id: 1, source: 'Bible', sameBibAsDisplay1: true, version: '', themeId: '',
-    winEnabled: false, screenIndex: 1, aspectMode: 'auto', coverage: 'Full Screen', left: 0, top: 0, width: 1920, height: 1080,
+    winEnabled: false, screenIndex: 1, aspectMode: 'auto', outputResolution: 'auto', coverage: 'Full Screen', left: 0, top: 0, width: 1920, height: 1080,
     ndiEnabled: false, ndiFps: 30, ndiAlpha: true, dataEnabled: true, dataFolder: '',
     mergeRef: false, textForm: '', obsEnabled: true
   },
   {
     id: 2, source: 'None', sameBibAsDisplay1: true, version: '', themeId: 'lower-third-broadcast',
-    winEnabled: false, screenIndex: 0, aspectMode: 'auto', coverage: 'Lower Third', left: 0, top: 720, width: 1920, height: 360,
+    winEnabled: false, screenIndex: 0, aspectMode: 'auto', outputResolution: 'auto', coverage: 'Lower Third', left: 0, top: 720, width: 1920, height: 360,
     ndiEnabled: false, ndiFps: 30, ndiAlpha: true, dataEnabled: false, dataFolder: '',
     mergeRef: false, textForm: '', obsEnabled: true
   },
   {
     id: 3, source: 'None', sameBibAsDisplay1: true, version: '', themeId: '',
-    winEnabled: false, screenIndex: 0, aspectMode: 'auto', coverage: 'Full Screen', left: 0, top: 0, width: 1280, height: 720,
+    winEnabled: false, screenIndex: 0, aspectMode: 'auto', outputResolution: 'auto', coverage: 'Full Screen', left: 0, top: 0, width: 1280, height: 720,
     ndiEnabled: false, ndiFps: 30, ndiAlpha: true, dataEnabled: false, dataFolder: '',
     mergeRef: false, textForm: '', obsEnabled: false
   },
   {
     id: 4, source: 'None', sameBibAsDisplay1: true, version: '', themeId: '',
-    winEnabled: false, screenIndex: 0, aspectMode: 'auto', coverage: 'Full Screen', left: 0, top: 0, width: 1280, height: 720,
+    winEnabled: false, screenIndex: 0, aspectMode: 'auto', outputResolution: 'auto', coverage: 'Full Screen', left: 0, top: 0, width: 1280, height: 720,
     ndiEnabled: false, ndiFps: 30, ndiAlpha: true, dataEnabled: false, dataFolder: '',
     mergeRef: false, textForm: '', obsEnabled: false
   }
@@ -417,7 +417,7 @@ export const DEFAULT_PANELS: Record<PanelId, PanelRect> = {
   src: { id: 'src', visible: true, x: 956, y: 238, w: 195, h: 215, zIndex: 7 },
   hst: { id: 'hst', visible: true, x: 956, y: 457, w: 195, h: 207, zIndex: 8 },
   ply: { id: 'ply', visible: false, x: 1155, y: 4, w: 230, h: 660, zIndex: 9 },
-  voice: { id: 'voice', visible: false, x: 1155, y: 4, w: 230, h: 660, zIndex: 10 }
+  voice: { id: 'voice', visible: true, x: 1155, y: 4, w: 230, h: 660, zIndex: 10 }
 }
 
 export function createDefaultConfig(dataOutputDir = ''): AppConfig {
@@ -432,6 +432,8 @@ export function createDefaultConfig(dataOutputDir = ''): AppConfig {
     alwaysOnTop: false,
     nightMode: false,
     appFontSize: 12,
+    uiScaleMode: 'auto',
+    uiScalePct: 100,
     tooltips: true,
     brwFullChapter: true,
     brwAbcBooks: false,
@@ -452,10 +454,10 @@ export function createDefaultConfig(dataOutputDir = ''): AppConfig {
     voice: { ...DEFAULT_VOICE },
     ndiMon: { ...DEFAULT_NDIMON },
     panels: JSON.parse(JSON.stringify(DEFAULT_PANELS)),
-    windowBounds: { width: 1400, height: 780 },
+    windowBounds: { width: 1400, height: 780, isMaximized: true },
     obsPort: 45880,
     obsAllowLan: false,
-    uiLayoutVersion: 3,
+    uiLayoutVersion: 4,
     lastRef: { book: 43, chapter: 3, verse: 16 },
     dataOutputDir
   }

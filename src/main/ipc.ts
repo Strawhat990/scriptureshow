@@ -29,6 +29,7 @@ export interface IpcDeps {
   pushConfig: (cfg: AppConfig) => void
   pushThemes: (themes: ThemeConfig[]) => void
   syncNdiReceivers: () => void
+  applyMainWindowZoom?: () => void
   nextInstanceNumber: number
 }
 
@@ -84,7 +85,8 @@ export function registerIpc(deps: IpcDeps): void {
     reregisterVoiceHotkey,
     pushConfig,
     pushThemes,
-    syncNdiReceivers
+    syncNdiReceivers,
+    applyMainWindowZoom
   } = deps
 
   let spawnCount = deps.nextInstanceNumber
@@ -143,6 +145,10 @@ export function registerIpc(deps: IpcDeps): void {
       display.pushUpdate('none')
     }
     if (patch.activeVersions !== undefined || patch.aspect !== undefined || patch.tooltips !== undefined) {
+      pushConfig(saved)
+    }
+    if (patch.uiScaleMode !== undefined || patch.uiScalePct !== undefined) {
+      applyMainWindowZoom?.()
       pushConfig(saved)
     }
     return saved

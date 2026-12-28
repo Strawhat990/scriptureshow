@@ -24,6 +24,7 @@ import { MonitorPanel } from './components/panels/MonitorPanel'
 import { ProgramPanel } from './components/panels/ProgramPanel'
 import { SearchPanel } from './components/panels/SearchPanel'
 import { HistoryPanel } from './components/panels/HistoryPanel'
+import { VoicePanel } from './components/panels/VoicePanel'
 import { OptionsPanel, type OptionsTabId } from './components/panels/OptionsPanel'
 
 // Inline AudioWorklet processor: off-thread 16 kHz mono Int16 resampling from any hardware sampleRate
@@ -90,6 +91,7 @@ export function App(): React.JSX.Element {
   const [browserMode, setBrowserMode] = useState<'books' | 'chapters' | 'verses'>('verses')
   const [optionsTab, setOptionsTab] = useState<OptionsTabId>('themes')
   const [helpOpen, setHelpOpen] = useState(false)
+  const [voiceSettingsOpen, setVoiceSettingsOpen] = useState(false)
   const [appFullscreen, setAppFullscreen] = useState(false)
   const [micError, setMicError] = useState<string | null>(null)
   const [mediaStatus, setMediaStatus] = useState<MediaStatusEvent | null>(null)
@@ -236,6 +238,7 @@ export function App(): React.JSX.Element {
     setConfig((prev) => {
       if (!prev) return prev
       const p = prev.panels[id]
+      if (id === 'voice' && p.visible) setVoiceSettingsOpen(false)
       const nextPanels = { ...prev.panels, [id]: { ...p, visible: !p.visible } }
       void window.scriptureShow.saveConfig({ panels: nextPanels })
       return { ...prev, panels: nextPanels }
@@ -247,6 +250,16 @@ export function App(): React.JSX.Element {
     setConfig((prev) => {
       if (!prev || prev.panels.opt.visible) return prev
       const nextPanels = { ...prev.panels, opt: { ...prev.panels.opt, visible: true } }
+      void window.scriptureShow.saveConfig({ panels: nextPanels })
+      return { ...prev, panels: nextPanels }
+    })
+  }, [])
+
+  const openVoiceSetup = useCallback(() => {
+    setVoiceSettingsOpen(true)
+    setConfig((prev) => {
+      if (!prev || prev.panels.voice.visible) return prev
+      const nextPanels = { ...prev.panels, voice: { ...prev.panels.voice, visible: true } }
       void window.scriptureShow.saveConfig({ panels: nextPanels })
       return { ...prev, panels: nextPanels }
     })
@@ -438,14 +451,14 @@ export function App(): React.JSX.Element {
     }
   }, [state, config, programIdx, toggleVoiceListen, stepVerse, toggleMonitorMode, toggleAppFullscreen, togglePanel, notify])
 
-  // Dynamic 4-column grid: columns hide cleanly when all their panels are toggled off
+  // Dynamic 4-column grid: sidebars clamp cleanly on 1440p/4K so extra width goes to Browser & Monitor
   const gridTemplateColumns = useMemo(() => {
     if (!config) return ''
     const cols: string[] = []
-    if (config.panels.ref.visible) cols.push('minmax(162px, 14.2fr)')
-    if (config.panels.brw.visible || config.panels.ctl.visible) cols.push('minmax(280px, 31.8fr)')
-    if (config.panels.mon.visible || config.panels.opt.visible) cols.push('minmax(340px, 38.8fr)')
-    if (config.panels.prg.visible || config.panels.src.visible || config.panels.hst.visible) cols.push('minmax(164px, 15.2fr)')
+    if (config.panels.ref.visible) cols.push('clamp(160px, 14vw, 240px)')
+    if (config.panels.brw.visible || config.panels.ctl.visible) cols.push('minmax(275px, 1fr)')
+    if (config.panels.mon.visible || config.panels.opt.visible) cols.push('minmax(335px, 1.22fr)')
+    if (config.panels.prg.visible || config.panels.src.visible || config.panels.hst.visible || config.panels.voice.visible) cols.push('clamp(178px, 16vw, 270px)')
     return cols.length ? cols.join(' ') : '1fr'
   }, [config])
 
@@ -460,7 +473,7 @@ export function App(): React.JSX.Element {
   const showCol1 = config.panels.ref.visible
   const showCol2 = config.panels.brw.visible || config.panels.ctl.visible
   const showCol3 = config.panels.mon.visible || config.panels.opt.visible
-  const showCol4 = config.panels.prg.visible || config.panels.src.visible || config.panels.hst.visible
+  const showCol4 = config.panels.prg.visible || config.panels.src.visible || config.panels.hst.visible || config.panels.voice.visible
 
   return (
     <ErrorBoundary label="ScriptureShow">
@@ -471,7 +484,7 @@ export function App(): React.JSX.Element {
           appFullscreen={appFullscreen}
           t={t}
           onTogglePanel={togglePanel}
-          onOpenVoiceTab={() => openOptionsTab('voice')}
+          onOpenVoiceTab={openVoiceSetup}
           onOpenUpdatesTab={() => openOptionsTab('preferences')}
           onToggleNight={() => saveConfig({ nightMode: !config.nightMode })}
           onToggleOnTop={() => saveConfig({ alwaysOnTop: !config.alwaysOnTop })}
@@ -570,7 +583,6 @@ export function App(): React.JSX.Element {
                     profiles={profiles}
                     state={state}
                     mediaStatus={mediaStatus}
-                    micError={micError}
                     t={t}
                     onNotify={notify}
                     onResetLayout={resetLayout}
@@ -580,20 +592,17 @@ export function App(): React.JSX.Element {
                     onBiblesChanged={setBibles}
                     onSetVerseList={(refs) => void window.scriptureShow.setVerseList(refs)}
                     onShow={(r) => void window.scriptureShow.showLive(r)}
-                    onPreview={(r) => void window.scriptureShow.setPreview(r)}
-                    onToggleListen={() => void toggleVoiceListen()}
-                    onStopWorker={stopVoiceWorker}
                   />
                 </BsPanel>
               )}
             </div>
           )}
 
-          {/* Column 4: Program + Search + History */}
+          {/* Column 4: Program + Search + History + Voice */}
           {showCol4 && (
             <div className="bs-col">
               {config.panels.prg.visible && (
-                <BsPanel title={t('panel.prg')} flex="1.75">
+                <BsPanel title={t('panel.prg')} flex="1.15">
                   <ProgramPanel
                     items={state.program}
                     selIdx={programIdx}
@@ -610,7 +619,7 @@ export function App(): React.JSX.Element {
                 </BsPanel>
               )}
               {config.panels.src.visible && (
-                <BsPanel title={t('panel.src')} flex="1.15">
+                <BsPanel title={t('panel.src')} flex="0.85">
                   <SearchPanel
                     activeVersion={config.activeVersions[0] || bibles[0]?.id || 'KJV'}
                     language={config.language}
@@ -622,11 +631,27 @@ export function App(): React.JSX.Element {
                 </BsPanel>
               )}
               {config.panels.hst.visible && (
-                <BsPanel title={t('panel.hst')} flex="0.95">
+                <BsPanel title={t('panel.hst')} flex="0.55">
                   <HistoryPanel
                     items={state.history}
                     onPreview={(r) => void window.scriptureShow.setPreview(r)}
                     onShow={(r) => void window.scriptureShow.showLive(r)}
+                  />
+                </BsPanel>
+              )}
+              {config.panels.voice.visible && (
+                <BsPanel title={t('panel.voice')} flex="1.7">
+                  <VoicePanel
+                    config={config}
+                    state={state}
+                    micError={micError}
+                    settingsOpen={voiceSettingsOpen}
+                    onSettingsOpenChange={setVoiceSettingsOpen}
+                    onToggleListen={() => void toggleVoiceListen()}
+                    onStopWorker={stopVoiceWorker}
+                    onSaveConfig={saveConfig}
+                    onShow={(r) => void window.scriptureShow.showLive(r)}
+                    onPreview={(r) => void window.scriptureShow.setPreview(r)}
                   />
                 </BsPanel>
               )}

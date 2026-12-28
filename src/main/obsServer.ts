@@ -315,6 +315,13 @@ let lastSlide = null;
 let stageW = 1920;
 let stageH = 1080;
 
+function computeCanvasScale(w, h) {
+  if (!w || !h) return 1;
+  const r = w / h;
+  const raw = r >= 1 ? h / 1080 : w / 1080;
+  return Math.max(0.5, Math.min(2.5, Number(raw.toFixed(4))));
+}
+
 function rescale() {
   stage.style.width = stageW + 'px';
   stage.style.height = stageH + 'px';
@@ -344,28 +351,30 @@ function computeBoxes(th) {
     ? { refBox: { left: m, top: m, width: 100 - m * 2, height: refH }, verseBox: { left: m, top: m + refH + gap, width: 100 - m * 2, height: verseH } }
     : { verseBox: { left: m, top: m, width: 100 - m * 2, height: verseH }, refBox: { left: m, top: m + verseH + gap, width: 100 - m * 2, height: refH } };
 }
-function applyBox(el, box, plate) {
+function applyBox(el, box, plate, resScale) {
+  const sc = resScale || 1;
   el.style.left = box.left + '%';
   el.style.top = box.top + '%';
   el.style.width = box.width + '%';
   el.style.height = box.height + '%';
   if (plate) {
     el.style.background = plate.background || 'transparent';
-    el.style.border = plate.borderThick > 0 ? plate.borderThick + 'px solid ' + argbToCss(plate.borderColor) : 'none';
-    el.style.borderRadius = (plate.borderRadius || 0) + 'px';
-    el.style.padding = (plate.paddingY || 0) + 'px ' + (plate.paddingX || 0) + 'px';
+    el.style.border = plate.borderThick > 0 ? (plate.borderThick * sc).toFixed(2) + 'px solid ' + argbToCss(plate.borderColor) : 'none';
+    el.style.borderRadius = Math.round((plate.borderRadius || 0) * sc) + 'px';
+    el.style.padding = Math.round((plate.paddingY || 0) * sc) + 'px ' + Math.round((plate.paddingX || 0) * sc) + 'px';
   } else {
     el.style.background = 'transparent';
     el.style.border = 'none';
     el.style.borderRadius = '0';
-    el.style.padding = '0 20px';
+    el.style.padding = '0 ' + Math.round(16 * sc) + 'px';
   }
 }
 function mapWeight(w) {
   const k = (w || 'bold').toLowerCase();
   return k === 'normal' ? 400 : k === 'medium' ? 500 : k === 'semibold' ? 600 : k === 'extrabold' ? 800 : k === 'black' ? 900 : 700;
 }
-function applyStyle(boxEl, innerEl, st, endHyphen, lh) {
+function applyStyle(boxEl, innerEl, st, endHyphen, lh, resScale) {
+  const sc = resScale || 1;
   innerEl.style.fontFamily = st.fontFamily || '"Noto Sans Tamil", "Noto Sans Devanagari", "Segoe UI", sans-serif';
   innerEl.style.fontWeight = mapWeight(st.fontWeight);
   innerEl.style.fontStyle = (st.fontStyle || 'Normal').toLowerCase();
@@ -379,13 +388,13 @@ function applyStyle(boxEl, innerEl, st, endHyphen, lh) {
   boxEl.style.justifyContent = st.alignH === 'Left' ? 'flex-start' : st.alignH === 'Right' ? 'flex-end' : 'center';
   boxEl.style.alignItems = st.alignV === 'Top' ? 'flex-start' : st.alignV === 'Bottom' ? 'flex-end' : 'center';
   const rad = ((st.shadowAngle || 135) * Math.PI) / 180;
-  const sx = Math.cos(rad) * (st.shadowDepth || 0);
-  const sy = Math.sin(rad) * (st.shadowDepth || 0);
+  const sx = Math.cos(rad) * (st.shadowDepth || 0) * sc;
+  const sy = Math.sin(rad) * (st.shadowDepth || 0) * sc;
   const sh = [];
-  if (st.shadowDepth > 0) sh.push(sx.toFixed(1)+'px '+sy.toFixed(1)+'px '+(st.shadowDepth*1.2).toFixed(1)+'px '+argbToCss(st.shadowColor));
-  if (st.glowRadius > 0) sh.push('0 0 '+st.glowRadius+'px '+argbToCss(st.glowColor));
+  if (st.shadowDepth > 0) sh.push(sx.toFixed(1)+'px '+sy.toFixed(1)+'px '+(st.shadowDepth*1.2*sc).toFixed(1)+'px '+argbToCss(st.shadowColor));
+  if (st.glowRadius > 0) sh.push('0 0 '+(st.glowRadius*sc).toFixed(1)+'px '+argbToCss(st.glowColor));
   innerEl.style.textShadow = sh.join(',');
-  innerEl.style.webkitTextStroke = st.outlineThick > 0 ? st.outlineThick+'px '+argbToCss(st.outlineColor) : '0px transparent';
+  innerEl.style.webkitTextStroke = st.outlineThick > 0 ? (st.outlineThick*sc).toFixed(2)+'px '+argbToCss(st.outlineColor) : '0px transparent';
   innerEl.style.paintOrder = 'stroke fill';
 }
 function computeSafeLayout(count, dualGapPct, isCompact) {
@@ -428,27 +437,28 @@ function binaryFit(boxEl, innerEl, minSize, maxSize) {
   return best;
 }
 function refitAll(s) {
+  const sc = computeCanvasScale(stageW, stageH);
   const refBox = document.getElementById('refBox');
   const refInner = document.getElementById('refInner');
-  if (refBox.style.display !== 'none') binaryFit(refBox, refInner, 16, s.theme.refStyle.maxSize || 84);
+  if (refBox.style.display !== 'none') binaryFit(refBox, refInner, Math.round(16 * sc), Math.round((s.theme.refStyle.maxSize || 84) * sc));
   const zone = document.getElementById('verseZone');
   const blocks = zone.querySelectorAll('.vblock');
-  const styleMax = s.theme.verseStyle.maxSize || 150;
+  const styleMax = Math.round((s.theme.verseStyle.maxSize || 150) * sc);
   const secPct = Math.max(50, Math.min(100, (s.aspect && s.aspect.secondaryScalePct) || 88));
   let primaryPx = styleMax;
   blocks.forEach((b, i) => {
     const inner = b.querySelector('.inner');
     if (!inner) return;
     if (i === 0) {
-      primaryPx = binaryFit(b, inner, 18, styleMax);
+      primaryPx = binaryFit(b, inner, Math.round(18 * sc), styleMax);
     } else {
-      const cap = Math.max(14, Math.min(styleMax, Math.floor(primaryPx * secPct / 100)));
-      binaryFit(b, inner, 14, cap);
+      const cap = Math.max(Math.round(14 * sc), Math.min(styleMax, Math.floor(primaryPx * secPct / 100)));
+      binaryFit(b, inner, Math.round(14 * sc), cap);
     }
   });
   const cprtBox = document.getElementById('cprtBox');
   if (cprtBox.style.display !== 'none' && s.copyright) {
-    binaryFit(cprtBox, document.getElementById('cprtInner'), 10, s.copyright.style.maxSize || 28);
+    binaryFit(cprtBox, document.getElementById('cprtInner'), Math.round(10 * sc), Math.round((s.copyright.style.maxSize || 28) * sc));
   }
 }
 function triggerTransition(eff, dur) {
@@ -550,12 +560,13 @@ function render(s) {
     stageH = nextH;
     rescale();
   }
+  const sc = computeCanvasScale(stageW, stageH);
   const th = s.theme;
   const dur = Math.max(0.05, s.transitionDuration || 0.35);
   stage.style.transition = 'opacity ' + dur + 's ease';
   stage.classList.remove('hidden');
-  stage.style.border = th.bgBorderThick > 0 ? th.bgBorderThick + 'px solid ' + argbToCss(th.bgBorderColor) : 'none';
-  stage.style.borderRadius = th.bgBorderRadius > 0 ? th.bgBorderRadius + 'px' : '0';
+  stage.style.border = th.bgBorderThick > 0 ? (th.bgBorderThick * sc).toFixed(2) + 'px solid ' + argbToCss(th.bgBorderColor) : 'none';
+  stage.style.borderRadius = th.bgBorderRadius > 0 ? Math.round(th.bgBorderRadius * sc) + 'px' : '0';
 
   const e = th.enhance || {};
   const fx = th.effects || {};
@@ -615,9 +626,9 @@ function render(s) {
   const lh = (s.aspect && s.aspect.lineHeight) || 1.3;
   const showTag = !(s.aspect && s.aspect.showVersionTag === false) && !(s.aspect && s.aspect.mergeRefVer);
   const gapPct = s.aspect && typeof s.aspect.dualGapPct === 'number' ? s.aspect.dualGapPct : 7;
-  applyBox(refBox, boxes.refBox, th.refBoxStyle);
-  applyBox(verseBox, boxes.verseBox, th.verseBoxStyle);
-  applyStyle(refBox, refInner, th.refStyle, endHyphen, 1.2);
+  applyBox(refBox, boxes.refBox, th.refBoxStyle, sc);
+  applyBox(verseBox, boxes.verseBox, th.verseBoxStyle, sc);
+  applyStyle(refBox, refInner, th.refStyle, endHyphen, 1.2, sc);
 
   const showText = !s.blankOnly;
   refBox.style.display = showText && s.referenceText ? 'flex' : 'none';
@@ -639,7 +650,7 @@ function render(s) {
       inner.className = 'inner';
       const prefix = showTag && l.label ? '[' + l.label + '] ' : '';
       inner.innerHTML = formatTextHtml(prefix + (l.text || ''), th.wocStyle, s.aspect && s.aspect.wordsOfChrist, s.highlightText, s.aspect && s.aspect.highlightColor);
-      applyStyle(block, inner, th.verseStyle, endHyphen, lh);
+      applyStyle(block, inner, th.verseStyle, endHyphen, lh, sc);
       block.appendChild(inner);
       zone.appendChild(block);
     });
@@ -647,8 +658,8 @@ function render(s) {
 
   if (showText && s.showCopyright && s.copyright && s.copyright.duration > 0) {
     cprtBox.style.display = 'flex';
-    applyBox(cprtBox, s.copyright.box, null);
-    applyStyle(cprtBox, cprtInner, s.copyright.style, endHyphen, 1.2);
+    applyBox(cprtBox, s.copyright.box, null, sc);
+    applyStyle(cprtBox, cprtInner, s.copyright.style, endHyphen, 1.2, sc);
     cprtInner.textContent = s.copyrightText || (s.scriptureLines[0] && s.scriptureLines[0].version) || '';
   } else {
     cprtBox.style.display = 'none';

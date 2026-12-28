@@ -29,7 +29,9 @@ export function MonitorPanel({ config, state, screens, onToggleMonitorMode }: Pr
   const baseSlide = isPreview ? state.previewSlide : state.displaySlides[selectedDisp]
   const targetCanvas = computeCanvasSize(dCfg.aspectMode, targetScreen?.bounds, dCfg.coverage, {
     isLowerThirdTheme: Boolean(baseSlide?.theme?.isLowerThird),
-    customSize: { width: dCfg.width, height: dCfg.height }
+    customSize: { width: dCfg.width, height: dCfg.height },
+    targetPhysicalSize: targetScreen?.physicalSize,
+    outputResolution: dCfg.outputResolution
   })
   const canvasW = isPreview ? targetCanvas.width : (baseSlide?.canvasWidth || targetCanvas.width)
   const canvasH = isPreview ? targetCanvas.height : (baseSlide?.canvasHeight || targetCanvas.height)
@@ -174,7 +176,7 @@ export function MonitorPanel({ config, state, screens, onToggleMonitorMode }: Pr
           <select value={selectedDisp} onChange={(e) => setSelectedDisp(Number(e.target.value) as 1 | 2 | 3 | 4)} style={{ padding: '1px 3px', fontSize: 10.5 }} title="Target Display">
             {[1, 2, 3, 4].map((i) => <option key={i} value={i}>D{i}</option>)}
           </select>
-          <span className="chip info" style={{ fontSize: 9.5, padding: '0 5px' }} title={`Canvas ${canvasW}×${canvasH}`}>{aspectLabel}</span>
+          <span className="chip info" style={{ fontSize: 9.5, padding: '0 5px' }} title={`Canvas ${canvasW}×${canvasH} · ${aspectLabel}`}>{aspectLabel}</span>
         </div>
         <div className="row" style={{ gap: 4, flexShrink: 0 }}>
           <button

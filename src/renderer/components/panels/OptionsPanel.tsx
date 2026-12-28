@@ -18,18 +18,16 @@ import type {
   ThemeConfig,
   TransitionEffect,
   VerseRef,
-  VerticalAlign,
-  VoiceEngineProfile
+  VerticalAlign
 } from '@shared/types'
 import { argbToCss, DEFAULT_EFFECTS, DEFAULT_ENHANCE, normalizeArgbHex, SKIN_PRESETS } from '@shared/defaults'
-import { ASPECT_MODE_OPTIONS, computeCanvasSize, fitRectInContainer, formatAspectLabel, resolveTargetDisplay } from '@shared/displayUtils'
+import { ASPECT_MODE_OPTIONS, computeCanvasSize, fitRectInContainer, formatAspectLabel, OUTPUT_RESOLUTION_OPTIONS, resolveTargetDisplay, UI_SCALE_OPTIONS, type OutputResolutionMode } from '@shared/displayUtils'
 import { ColorButton } from '../ColorPickerDialog'
 import { SlideCanvas, textStyleCss } from '../SlideCanvas'
 import { ConfirmModal, PromptModal } from '../PromptModal'
 import { AutoPlayPanel } from './AutoPlayPanel'
-import { VoicePanel } from './VoicePanel'
 
-export type OptionsTabId = 'themes' | 'configure' | 'preferences' | 'bibles' | 'autoplay' | 'voice'
+export type OptionsTabId = 'themes' | 'configure' | 'preferences' | 'bibles' | 'autoplay'
 export type ConfigureSubTabId = 'background' | 'layout' | 'text' | 'aspect' | 'copyright' | 'transitions' | 'display'
 
 interface Props {
@@ -42,7 +40,6 @@ interface Props {
   profiles: string[]
   state: LiveState
   mediaStatus: MediaStatusEvent | null
-  micError?: string | null
   t: (k: string) => string
   onNotify: (msg: string) => void
   onResetLayout: () => void
@@ -52,9 +49,6 @@ interface Props {
   onBiblesChanged: (bibles: BibleMeta[]) => void
   onSetVerseList: (refs: VerseRef[]) => void
   onShow: (ref: VerseRef) => void
-  onPreview: (ref: VerseRef) => void
-  onToggleListen: () => void
-  onStopWorker: () => void
 }
 
 const TOP_TABS: Array<[OptionsTabId, string]> = [
@@ -62,8 +56,7 @@ const TOP_TABS: Array<[OptionsTabId, string]> = [
   ['configure', 'Configure'],
   ['preferences', 'Preferences'],
   ['bibles', 'Bibles'],
-  ['autoplay', 'AutoPlay'],
-  ['voice', 'Voice']
+  ['autoplay', 'AutoPlay']
 ]
 
 const CONFIGURE_SUBTABS: Array<[ConfigureSubTabId, string]> = [
@@ -349,7 +342,6 @@ export function OptionsPanel({
   profiles,
   state,
   mediaStatus,
-  micError,
   t,
   onNotify,
   onResetLayout,
@@ -358,10 +350,7 @@ export function OptionsPanel({
   onSaveThemes,
   onBiblesChanged,
   onSetVerseList,
-  onShow,
-  onPreview,
-  onToggleListen,
-  onStopWorker
+  onShow
 }: Props): React.JSX.Element {
   const [subTab, setSubTab] = useState<ConfigureSubTabId>('background')
   const [themeFilter, setThemeFilter] = useState('')
@@ -370,7 +359,6 @@ export function OptionsPanel({
   const [bibleFilterMode, setBibleFilterMode] = useState<'all' | 'bundled' | 'imported'>('all')
   const [bibleLang, setBibleLang] = useState('All')
   const [cssModalOpen, setCssModalOpen] = useState(false)
-  const [newKeyterm, setNewKeyterm] = useState('')
   const [fonts, setFonts] = useState<string[]>([
     'Noto Sans Tamil', 'Noto Serif Tamil', 'Segoe UI', 'Trebuchet MS', 'Georgia', 'Century Gothic', 'Arial'
   ])
@@ -379,7 +367,6 @@ export function OptionsPanel({
   const [mediaError, setMediaError] = useState<string | null>(null)
   const [copiedUrl, setCopiedUrl] = useState(false)
   const [ndiFrame, setNdiFrame] = useState<string | null>(null)
-  const [micDevices, setMicDevices] = useState<Array<{ deviceId: string; label: string }>>([])
   const [promptState, setPromptState] = useState<{
     title: string
     fields: Array<{ key: string; label: string; defaultValue: string }>
@@ -407,17 +394,6 @@ export function OptionsPanel({
     })
     return () => offNdi()
   }, [])
-
-  useEffect(() => {
-    if (tab !== 'voice' || !navigator.mediaDevices?.enumerateDevices) return
-    void navigator.mediaDevices.enumerateDevices().then((list) => {
-      setMicDevices(
-        list
-          .filter((d) => d.kind === 'audioinput')
-          .map((d, i) => ({ deviceId: d.deviceId, label: d.label || `Microphone ${i + 1}` }))
-      )
-    }).catch(() => {})
-  }, [tab])
 
   const activeTheme = themes.find((th) => th.id === config.activeThemeId) || themes[0]
 
@@ -480,7 +456,9 @@ export function OptionsPanel({
   const { display: layoutTargetScreen } = resolveTargetDisplay(layoutDispCfg, screens)
   const layoutCanvas = computeCanvasSize(layoutDispCfg.aspectMode, layoutTargetScreen?.bounds, layoutDispCfg.coverage, {
     isLowerThirdTheme: Boolean(activeTheme.isLowerThird),
-    customSize: { width: layoutDispCfg.width, height: layoutDispCfg.height }
+    customSize: { width: layoutDispCfg.width, height: layoutDispCfg.height },
+    targetPhysicalSize: layoutTargetScreen?.physicalSize,
+    outputResolution: layoutDispCfg.outputResolution
   })
   const layoutAspectLabel = formatAspectLabel(layoutCanvas.width, layoutCanvas.height)
   const layoutFit = fitRectInContainer(330, 220, layoutCanvas.width, layoutCanvas.height)
@@ -1293,7 +1271,9 @@ export function OptionsPanel({
           const targetScreen = resolved.display
           const effCanvas = computeCanvasSize(d.aspectMode, targetScreen?.bounds, d.coverage, {
             isLowerThirdTheme: Boolean(themes.find((th) => th.id === (d.themeId || config.activeThemeId))?.isLowerThird),
-            customSize: { width: d.width, height: d.height }
+            customSize: { width: d.width, height: d.height },
+            targetPhysicalSize: targetScreen?.physicalSize,
+            outputResolution: d.outputResolution
           })
           const effAspectLabel = formatAspectLabel(effCanvas.width, effCanvas.height)
           const obsUrl = `${state.obsUrlBase}/overlay/${d.id}`
@@ -1393,6 +1373,19 @@ export function OptionsPanel({
                     onChange={(e) => updateDisplay(selectedDispIdx, { aspectMode: e.target.value as DisplayAspectMode })}
                   >
                     {ASPECT_MODE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.value === 'auto' && targetScreen
+                          ? `Auto — Match Screen (${targetScreen.aspectLabel || effAspectLabel} · ${effCanvas.width}×${effCanvas.height})`
+                          : opt.label}
+                      </option>
+                    ))}
+                  </select>
+                  <label>Resolution</label>
+                  <select
+                    value={d.outputResolution || 'auto'}
+                    onChange={(e) => updateDisplay(selectedDispIdx, { outputResolution: e.target.value as OutputResolutionMode })}
+                  >
+                    {OUTPUT_RESOLUTION_OPTIONS.map((opt) => (
                       <option key={opt.value} value={opt.value}>{opt.label}</option>
                     ))}
                   </select>
@@ -1533,6 +1526,25 @@ export function OptionsPanel({
                   </select>
                   <button className="ui-btn" onClick={() => window.scriptureShow.createProfileShortcut(config.profile)}>Shortcut</button>
                 </div>
+              </div>
+              <div className="field-grid">
+                <label>UI Scale</label>
+                <select
+                  value={config.uiScaleMode === 'manual' ? String(config.uiScalePct || 100) : 'auto'}
+                  onChange={(e) => {
+                    if (e.target.value === 'auto') {
+                      onSaveConfig({ uiScaleMode: 'auto', uiScalePct: 100 })
+                    } else {
+                      onSaveConfig({ uiScaleMode: 'manual', uiScalePct: Number(e.target.value) })
+                    }
+                  }}
+                >
+                  {UI_SCALE_OPTIONS.map((opt) => (
+                    <option key={opt.mode === 'auto' ? 'auto' : opt.pct} value={opt.mode === 'auto' ? 'auto' : String(opt.pct)}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
               </div>
               <SliderRow label="App Font" value={config.appFontSize} min={10} max={18} unit=" px" onChange={(appFontSize) => onSaveConfig({ appFontSize })} />
             </div>
@@ -1710,109 +1722,6 @@ export function OptionsPanel({
             onShow={onShow}
             onNotify={onNotify}
           />
-        )}
-
-        {/* 6. VOICE */}
-        {tab === 'voice' && (
-          <div className="col" style={{ gap: 6 }}>
-            <VoicePanel
-              config={config}
-              state={state}
-              micError={micError}
-              onToggleListen={onToggleListen}
-              onStopWorker={onStopWorker}
-              onSaveConfig={onSaveConfig}
-              onShow={onShow}
-              onPreview={onPreview}
-            />
-            <div className="opt-card">
-              <b style={{ fontSize: 11 }}>Engine & Microphone Settings</b>
-              <div className="field-grid">
-                <label>Engine Profile</label>
-                <select value={config.voice.profile} onChange={(e) => onSaveConfig({ voice: { ...config.voice, profile: e.target.value as VoiceEngineProfile } })}>
-                  <option value="auto">Auto-Detect GPU</option>
-                  <option value="ultra-rtx5080">Ultra RTX 5080 (Whisper-Turbo + Tamil-Qwen3 1.7B)</option>
-                  <option value="fast-dual">Fast Dual (Whisper-Turbo + IndicConformer 600M)</option>
-                  <option value="dev-4gb">Dev 4GB (GTX 1650 Low VRAM)</option>
-                  <option value="whisper-turbo">Whisper Large-v3-Turbo Only</option>
-                  <option value="tamil-qwen3">Tamil-ASR-Qwen3 1.7B Only</option>
-                  <option value="indic-conformer">IndicConformer 600M Only</option>
-                  <option value="cpu">CPU Fallback</option>
-                </select>
-                <label>Input Source</label>
-                <select value={config.voice.inputKind} onChange={(e) => onSaveConfig({ voice: { ...config.voice, inputKind: e.target.value as 'mic' | 'ndi' } })}>
-                  <option value="mic">Microphone / Line-In</option>
-                  <option value="ndi">NDI Audio Feed</option>
-                </select>
-                {config.voice.inputKind === 'mic' && (
-                  <>
-                    <label>Microphone</label>
-                    <select value={config.voice.micDeviceId} onChange={(e) => onSaveConfig({ voice: { ...config.voice, micDeviceId: e.target.value } })}>
-                      <option value="">System Default</option>
-                      {micDevices.map((d) => <option key={d.deviceId} value={d.deviceId}>{d.label}</option>)}
-                    </select>
-                  </>
-                )}
-                {config.voice.inputKind === 'ndi' && (
-                  <>
-                    <label>NDI Audio</label>
-                    <select value={config.voice.ndiAudioSource} onChange={(e) => {
-                      onSaveConfig({ voice: { ...config.voice, ndiAudioSource: e.target.value } })
-                      if (e.target.value) void window.scriptureShow.ndiConnectReceiver('voice-audio', e.target.value, 'audioOnly', true)
-                      else void window.scriptureShow.ndiDisconnectReceiver('voice-audio')
-                    }}>
-                      <option value="">-- Select NDI Audio --</option>
-                      {state.ndiStatus.sources.map((s) => <option key={s} value={s}>{s}</option>)}
-                    </select>
-                  </>
-                )}
-                <label>PTT Hotkey</label>
-                <input type="text" value={config.voice.pttHotkey} onChange={(e) => onSaveConfig({ voice: { ...config.voice, pttHotkey: e.target.value } })} />
-              </div>
-              <SliderRow
-                label="Confidence"
-                value={config.voice.confidenceThreshold}
-                min={0.4}
-                max={0.98}
-                step={0.02}
-                formatValue={(v) => `${Math.round(v * 100)}%`}
-                onChange={(confidenceThreshold) => onSaveConfig({ voice: { ...config.voice, confidenceThreshold } })}
-              />
-              <SliderRow
-                label="Cooldown"
-                value={config.voice.cooldownMs}
-                min={300}
-                max={5000}
-                step={100}
-                formatValue={(v) => `${v}ms`}
-                onChange={(cooldownMs) => onSaveConfig({ voice: { ...config.voice, cooldownMs } })}
-              />
-              <div className="chk-grid-2">
-                <label className="chk-label"><input type="checkbox" checked={Boolean(config.voice.globalHotkey)} onChange={(e) => onSaveConfig({ voice: { ...config.voice, globalHotkey: e.target.checked } })} /> Global hotkey</label>
-                <label className="chk-label"><input type="checkbox" checked={config.voice.enableConsensusVoter} onChange={(e) => onSaveConfig({ voice: { ...config.voice, enableConsensusVoter: e.target.checked } })} /> Consensus voter</label>
-                <label className="chk-label"><input type="checkbox" checked={config.voice.enableQuoteFallback} onChange={(e) => onSaveConfig({ voice: { ...config.voice, enableQuoteFallback: e.target.checked } })} /> Quote fallback</label>
-                <label className="chk-label"><input type="checkbox" checked={config.voice.autoStartWorker} onChange={(e) => onSaveConfig({ voice: { ...config.voice, autoStartWorker: e.target.checked } })} /> Auto-start GPU</label>
-              </div>
-              {state.hotkeyError && <div style={{ fontSize: 10.5, color: '#b91c1c' }}>{state.hotkeyError}</div>}
-
-              <div className="col" style={{ gap: 3, paddingTop: 2 }}>
-                <b style={{ fontSize: 10.5 }}>Custom Preacher Keyterms</b>
-                <div className="row">
-                  <input type="text" className="grow" placeholder="Add alias or church term…" value={newKeyterm} onChange={(e) => setNewKeyterm(e.target.value)} />
-                  <button className="ui-btn" onClick={() => {
-                    if (!newKeyterm.trim()) return
-                    onSaveConfig({ voice: { ...config.voice, customKeyterms: [...config.voice.customKeyterms, newKeyterm.trim()] } })
-                    setNewKeyterm('')
-                  }}>Add</button>
-                </div>
-                <div className="row wrap" style={{ gap: 3 }}>
-                  {config.voice.customKeyterms.map((k, i) => (
-                    <span key={i} className="ui-btn" style={{ padding: '1px 5px', fontSize: 10 }} onClick={() => onSaveConfig({ voice: { ...config.voice, customKeyterms: config.voice.customKeyterms.filter((_, idx) => idx !== i) } })}>{k} ×</span>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
         )}
       </div>
 

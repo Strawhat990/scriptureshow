@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildScreenInfo,
+  clampWindowBoundsToDisplays,
+  computeAutoUiScale,
+  computeCanvasScale,
   computeCanvasSize,
   fitRectInContainer,
   formatAspectLabel,
@@ -10,6 +13,7 @@ import {
 describe('displayUtils', () => {
   it('formats common and custom aspect ratios accurately', () => {
     expect(formatAspectLabel(1920, 1080)).toBe('16:9')
+    expect(formatAspectLabel(2560, 1440)).toBe('16:9')
     expect(formatAspectLabel(1536, 864)).toBe('16:9')
     expect(formatAspectLabel(1366, 768)).toBe('16:9')
     expect(formatAspectLabel(1920, 1200)).toBe('16:10')
@@ -50,43 +54,73 @@ describe('displayUtils', () => {
       { id: 202, name: 'External' },
       { id: 101, name: 'Primary' }
     ]
-    // Explicit screenId beats reordered screenIndex
     expect(resolveTargetDisplay({ screenId: 101, screenIndex: 0 }, displays, 101)).toEqual({
       display: displays[1],
       index: 1
     })
-    // Explicit index 0 must NOT be treated as falsy
     expect(resolveTargetDisplay({ screenIndex: 0 }, displays, 101)).toEqual({
       display: displays[0],
       index: 0
     })
-    // Disconnected screenId falls back cleanly to clamped screenIndex
     expect(resolveTargetDisplay({ screenId: 999, screenIndex: 5 }, displays, 101)).toEqual({
       display: displays[1],
       index: 1
     })
-    // Single-screen fallback when default Display 1 has screenIndex: 1
     expect(resolveTargetDisplay({ screenIndex: 1 }, [{ id: 101 }], 101)).toEqual({
       display: { id: 101 },
       index: 0
     })
   })
 
-  it('computes canvas size cleanly for auto, broadcast, presets, and coverage', () => {
-    // 16:9 physical & near-16:9 snap
+  it('computes native 1080p/1440p canvas sizes and auto-matches aspect ratio across physical & broadcast', () => {
+    // 1920×1080 @ 100% & 125% DPI -> exact 1920×1080
     expect(computeCanvasSize('auto', { width: 1536, height: 864 }, 'Full Screen')).toEqual({ width: 1920, height: 1080 })
-    // 4:3 projector physical auto
+    expect(
+      computeCanvasSize('auto', { width: 1536, height: 864 }, 'Full Screen', { targetPhysicalSize: { width: 1920, height: 1080 } })
+    ).toEqual({ width: 1920, height: 1080 })
+
+    // 2560×1440 @ 100%, 125%, 150% DPI -> native 2560×1440
+    expect(
+      computeCanvasSize('auto', { width: 2560, height: 1440 }, 'Full Screen', { targetPhysicalSize: { width: 2560, height: 1440 } })
+    ).toEqual({ width: 2560, height: 1440 })
+    expect(
+      computeCanvasSize('auto', { width: 2048, height: 1152 }, 'Full Screen', { targetPhysicalSize: { width: 2560, height: 1440 } })
+    ).toEqual({ width: 2560, height: 1440 })
+    expect(
+      computeCanvasSize('auto', { width: 1707, height: 960 }, 'Full Screen', { targetPhysicalSize: { width: 2560, height: 1440 } })
+    ).toEqual({ width: 2560, height: 1440 })
+
+    // Explicit outputResolution overrides auto
+    expect(
+      computeCanvasSize('auto', { width: 2560, height: 1440 }, 'Full Screen', {
+        targetPhysicalSize: { width: 2560, height: 1440 },
+        outputResolution: '1080p'
+      })
+    ).toEqual({ width: 1920, height: 1080 })
+    expect(
+      computeCanvasSize('4:3', { width: 2560, height: 1440 }, 'Full Screen', {
+        targetPhysicalSize: { width: 2560, height: 1440 },
+        outputResolution: '1440p'
+      })
+    ).toEqual({ width: 1920, height: 1440 })
+
+    // Non-16:9 ratios return exact even-dimensioned canvases
     expect(computeCanvasSize('auto', { width: 1024, height: 768 }, 'Full Screen')).toEqual({ width: 1440, height: 1080 })
-    // 16:10 monitor physical auto
     expect(computeCanvasSize('auto', { width: 1920, height: 1200 }, 'Full Screen')).toEqual({ width: 1728, height: 1080 })
-    // Portrait TV physical auto
+    expect(computeCanvasSize('auto', { width: 2560, height: 1080 }, 'Full Screen')).toEqual({ width: 2560, height: 1080 })
     expect(computeCanvasSize('auto', { width: 1080, height: 1920 }, 'Full Screen')).toEqual({ width: 1080, height: 1920 })
-    // NDI/OBS stays 1920×1080 under auto even when physical screen is 4:3
+
+    // Broadcast matches target display aspect ratio under auto (default recommended mode)
     expect(computeCanvasSize('auto', { width: 1024, height: 768 }, 'Full Screen', { forBroadcast: true })).toEqual({
-      width: 1920,
+      width: 1440,
       height: 1080
     })
-    // Explicit preset overrides both physical and broadcast
+    // Opt-in lockBroadcast16x9 keeps 16:9 if caller asks
+    expect(
+      computeCanvasSize('auto', { width: 1024, height: 768 }, 'Full Screen', { forBroadcast: true, lockBroadcast16x9: true })
+    ).toEqual({ width: 1920, height: 1080 })
+
+    // Explicit presets override both physical and broadcast
     expect(computeCanvasSize('4:3', { width: 1920, height: 1080 }, 'Full Screen', { forBroadcast: true })).toEqual({
       width: 1440,
       height: 1080
@@ -95,15 +129,56 @@ describe('displayUtils', () => {
       width: 1080,
       height: 1920
     })
-    // Lower Third theme preserves full 16:9 ratio; non-LT Lower Third uses 34% height strip
+
+    // Lower Third & Left Half coverage (even height)
     expect(computeCanvasSize('auto', { width: 1920, height: 1080 }, 'Lower Third', { isLowerThirdTheme: true })).toEqual({
       width: 1920,
       height: 1080
     })
     expect(computeCanvasSize('auto', { width: 1920, height: 1080 }, 'Left Half')).toEqual({
       width: 1080,
-      height: 1215
+      height: 1216
     })
+  })
+
+  it('computes proportional resScale across 1080p, 1440p, 4:3, and 9:16', () => {
+    expect(computeCanvasScale(1920, 1080)).toBe(1)
+    expect(computeCanvasScale(2560, 1440)).toBeCloseTo(1.3333, 3)
+    expect(computeCanvasScale(1440, 1080)).toBe(1)
+    expect(computeCanvasScale(1080, 1920)).toBe(1)
+    expect(computeCanvasScale(1440, 2560)).toBeCloseTo(1.3333, 3)
+  })
+
+  it('computes Auto UI scale cleanly across laptop, 1080p, 1440p, and 4K workAreas', () => {
+    expect(computeAutoUiScale(1280, 720)).toBe(0.95)
+    expect(computeAutoUiScale(1366, 768)).toBe(0.95)
+    expect(computeAutoUiScale(1536, 824)).toBe(1.0)
+    expect(computeAutoUiScale(1920, 1040)).toBe(1.0)
+    expect(computeAutoUiScale(2560, 1400)).toBe(1.15)
+    expect(computeAutoUiScale(3840, 2120)).toBe(1.3)
+  })
+
+  it('clamps off-screen and first-launch window bounds safely to connected displays', () => {
+    const primary = { x: 0, y: 0, width: 1920, height: 1040 }
+    const displays = [{ id: 1, workArea: primary }]
+
+    // First launch on 1080p -> maximized, safe 92% restore size
+    const first1080 = clampWindowBoundsToDisplays(undefined, displays, primary)
+    expect(first1080.isMaximized).toBe(true)
+    expect(first1080.width).toBeLessThanOrEqual(1920)
+    expect(first1080.height).toBeLessThanOrEqual(1040)
+
+    // Unplugged 2560×1440 secondary screen -> pulled back onto primary safely
+    const recovered = clampWindowBoundsToDisplays(
+      { x: 2600, y: 100, width: 2400, height: 1350, isMaximized: false },
+      displays,
+      primary
+    )
+    expect(recovered.width).toBeLessThanOrEqual(primary.width)
+    expect(recovered.height).toBeLessThanOrEqual(primary.height)
+    expect(recovered.x).toBeGreaterThanOrEqual(0)
+    expect(recovered.x + recovered.width).toBeLessThanOrEqual(primary.width)
+    expect(recovered.y + recovered.height).toBeLessThanOrEqual(primary.height)
   })
 
   it('fits aspect-locked frames inside arbitrary containers without overflow', () => {

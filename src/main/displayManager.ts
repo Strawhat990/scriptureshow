@@ -116,10 +116,16 @@ export class DisplayManager {
     const primaryId = screen.getPrimaryDisplay().id
     const { display: target } = resolveTargetDisplay(disp, displays, primaryId)
     const theme = this.getThemeById(disp.themeId || this.store.config.activeThemeId)
+    const sf = target?.scaleFactor && target.scaleFactor > 0 ? target.scaleFactor : 1
+    const targetPhysicalSize = target
+      ? { width: Math.round(target.bounds.width * sf), height: Math.round(target.bounds.height * sf) }
+      : undefined
     return computeCanvasSize(disp.aspectMode, target?.bounds, disp.coverage, {
       forBroadcast: opts?.forBroadcast,
       isLowerThirdTheme: Boolean(theme.isLowerThird),
-      customSize: { width: disp.width, height: disp.height }
+      customSize: { width: disp.width, height: disp.height },
+      targetPhysicalSize,
+      outputResolution: disp.outputResolution
     })
   }
 
@@ -503,7 +509,10 @@ export class DisplayManager {
     const slide = this.withBroadcastCanvas(disp, this.latestSlides[displayId] || this.buildPreviewSlide(displayId))
     const cw = slide.canvasWidth || 1920
     const ch = slide.canvasHeight || 1080
-    const sf = screen.getPrimaryDisplay().scaleFactor || 1
+    const displays = screen.getAllDisplays()
+    const primary = screen.getPrimaryDisplay()
+    const { display: target } = resolveTargetDisplay(disp, displays, primary.id)
+    const sf = (target?.scaleFactor && target.scaleFactor > 0 ? target.scaleFactor : primary.scaleFactor) || 1
     const offW = Math.max(320, Math.round(cw / sf))
     const offH = Math.max(240, Math.round(ch / sf))
     const win = new BrowserWindow({
@@ -600,10 +609,11 @@ export class DisplayManager {
         this.displayOpacityCache.delete(cfg.id)
       }
 
-      // Offscreen NDI / PNG capture window (DPI-compensated to exact broadcast canvas size)
+      // Offscreen NDI / PNG capture window (DPI-compensated to exact target canvas size)
       const needOffscreen = cfg.ndiEnabled || cfg.dataEnabled
       const offFps = cfg.ndiEnabled ? Math.max(10, Math.min(60, cfg.ndiFps)) : 2
-      const sf = screen.getPrimaryDisplay().scaleFactor || 1
+      const { display: offTarget } = resolveTargetDisplay(cfg, displays, primaryId)
+      const sf = (offTarget?.scaleFactor && offTarget.scaleFactor > 0 ? offTarget.scaleFactor : screen.getPrimaryDisplay().scaleFactor) || 1
       const bCanvas = this.getCanvasSizeForDisplay(cfg, { forBroadcast: true })
       const offW = Math.max(320, Math.round(bCanvas.width / sf))
       const offH = Math.max(240, Math.round(bCanvas.height / sf))
