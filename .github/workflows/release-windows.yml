@@ -50,8 +50,29 @@ jobs:
       - name: Build Electron bundles
         run: npm run build
 
-      - name: Package & publish NSIS installer + latest.yml + blockmap
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Package NSIS installer + latest.yml + blockmap
+        run: npx electron-builder --win nsis --publish never
+
+      - name: Verify updater artifacts exist
+        shell: pwsh
         run: |
-          npx electron-builder --win nsis --publish always
+          $exe = Get-ChildItem release/ScriptureShow-Setup-*.exe | Select-Object -First 1
+          $bm = Get-ChildItem release/ScriptureShow-Setup-*.exe.blockmap | Select-Object -First 1
+          $yml = Get-Item release/latest.yml -ErrorAction SilentlyContinue
+          if (-not $exe -or -not $bm -or -not $yml) {
+            throw "Missing release artifacts! exe=$($exe.Name) blockmap=$($bm.Name) latest.yml=$($yml.Name)"
+          }
+          Write-Host "Artifacts verified: $($exe.Name), $($bm.Name), latest.yml"
+
+      - name: Publish single GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release/ScriptureShow-Setup-*.exe
+            release/ScriptureShow-Setup-*.exe.blockmap
+            release/latest.yml
+          generate_release_notes: true
+          make_latest: "true"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
