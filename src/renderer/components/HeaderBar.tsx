@@ -1,7 +1,8 @@
 import React from 'react'
-import { Download, Maximize2, Minimize2, Mic, MicOff, Monitor, Moon, Pin, Sun, Minus, X, Tv } from 'lucide-react'
+import { Copy, Download, Minimize2, Mic, MicOff, Monitor, Moon, Pin, Square, Sun, Minus, X, Tv } from 'lucide-react'
 import type { AppConfig, LiveState, PanelId } from '@shared/types'
 import { formatRefLabel } from '@shared/books'
+import logoHeader from '../assets/logo-header.png'
 
 const PANEL_BUTTONS: Array<[PanelId, string]> = [
   ['ref', 'Reference'],
@@ -18,6 +19,7 @@ const PANEL_BUTTONS: Array<[PanelId, string]> = [
 interface Props {
   config: AppConfig
   state: LiveState
+  appMaximized: boolean
   appFullscreen: boolean
   t: (k: string) => string
   onTogglePanel: (id: PanelId) => void
@@ -26,7 +28,7 @@ interface Props {
   onToggleNight: () => void
   onToggleOnTop: () => void
   onToggleVoice: () => void
-  onToggleAppFullscreen: () => void
+  onToggleMaximize: () => void
   onToggleDisplay1Fullscreen: () => void
   onOpenHelp: () => void
 }
@@ -34,6 +36,7 @@ interface Props {
 export function HeaderBar({
   config,
   state,
+  appMaximized,
   appFullscreen,
   t,
   onTogglePanel,
@@ -42,7 +45,7 @@ export function HeaderBar({
   onToggleNight,
   onToggleOnTop,
   onToggleVoice,
-  onToggleAppFullscreen,
+  onToggleMaximize,
   onToggleDisplay1Fullscreen,
   onOpenHelp
 }: Props): React.JSX.Element {
@@ -57,18 +60,14 @@ export function HeaderBar({
       {/* Row 1: Classic Glossy Blue Title Bar */}
       <div className="bs-titlebar">
         <div className="bs-brand">
-          {/* Custom inline sun + open book emblem (clean-room SVG) */}
-          <svg width="24" height="18" viewBox="0 0 24 18" aria-hidden="true">
-            <path d="M2 14 A10 10 0 0 1 22 14" fill="#fbbf24" />
-            <g stroke="#fde68a" strokeWidth="1.2">
-              <line x1="12" y1="1" x2="12" y2="4" />
-              <line x1="5" y1="4" x2="7" y2="6.5" />
-              <line x1="19" y1="4" x2="17" y2="6.5" />
-              <line x1="2" y1="9" x2="5" y2="10" />
-              <line x1="22" y1="9" x2="19" y2="10" />
-            </g>
-            <path d="M3 13 Q7.5 11 12 13.5 Q16.5 11 21 13 L21 17 Q16.5 15 12 17 Q7.5 15 3 17 Z" fill="#fef3c7" stroke="#b91c1c" strokeWidth="1" />
-          </svg>
+          <img
+            src={logoHeader}
+            alt="ScriptureShow"
+            width={22}
+            height={22}
+            draggable={false}
+            style={{ display: 'block', flexShrink: 0 }}
+          />
           <span>ScriptureShow</span>
           {state.instanceNumber > 1 && <span className="instance-badge">#{state.instanceNumber}</span>}
         </div>
@@ -85,8 +84,12 @@ export function HeaderBar({
           <button className="win-btn" onClick={() => window.scriptureShow.minimize()} title="Minimize">
             <Minus size={11} />
           </button>
-          <button className={`win-btn ${appFullscreen ? 'active' : ''}`} onClick={onToggleAppFullscreen} title="Toggle App Fullscreen [Alt+Enter]">
-            {appFullscreen ? <Minimize2 size={11} /> : <Maximize2 size={11} />}
+          <button
+            className={`win-btn ${appFullscreen || appMaximized ? 'active' : ''}`}
+            onClick={onToggleMaximize}
+            title={appFullscreen ? 'Exit Fullscreen [Alt+Enter]' : appMaximized ? 'Restore Down' : 'Maximize (keeps taskbar visible · Alt+Enter for fullscreen)'}
+          >
+            {appFullscreen ? <Minimize2 size={11} /> : appMaximized ? <Copy size={10} /> : <Square size={10} />}
           </button>
           <button className="win-btn close" onClick={() => window.scriptureShow.exit()} title="Exit [F12]">
             <X size={12} />

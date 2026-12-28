@@ -1,5 +1,6 @@
+import fs from 'node:fs'
 import path from 'node:path'
-import { BrowserWindow, screen } from 'electron'
+import { app, BrowserWindow, screen } from 'electron'
 import type {
   AppConfig,
   AutoPlayConfig,
@@ -666,8 +667,16 @@ export class DisplayManager {
     fullscreen: boolean,
     onPrimary: boolean
   ): BrowserWindow {
+    const winIcon = !offscreen
+      ? [
+          path.join(process.resourcesPath || '', 'icons', 'icon.ico'),
+          path.join(app.getAppPath(), 'resources', 'icons', 'icon.ico'),
+          path.join(process.cwd(), 'resources', 'icons', 'icon.ico')
+        ].find((p) => p && fs.existsSync(p))
+      : undefined
     const win = new BrowserWindow({
       ...bounds,
+      icon: winIcon,
       show: false,
       frame: false,
       transparent,

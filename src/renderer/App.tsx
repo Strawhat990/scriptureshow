@@ -26,6 +26,7 @@ import { SearchPanel } from './components/panels/SearchPanel'
 import { HistoryPanel } from './components/panels/HistoryPanel'
 import { VoicePanel } from './components/panels/VoicePanel'
 import { OptionsPanel, type OptionsTabId } from './components/panels/OptionsPanel'
+import appLogo from './assets/logo.png'
 
 // Inline AudioWorklet processor: off-thread 16 kHz mono Int16 resampling from any hardware sampleRate
 const PCM_WORKLET_CODE = `
@@ -92,7 +93,7 @@ export function App(): React.JSX.Element {
   const [optionsTab, setOptionsTab] = useState<OptionsTabId>('themes')
   const [helpOpen, setHelpOpen] = useState(false)
   const [voiceSettingsOpen, setVoiceSettingsOpen] = useState(false)
-  const [appFullscreen, setAppFullscreen] = useState(false)
+  const [winState, setWinState] = useState({ maximized: false, fullscreen: false })
   const [micError, setMicError] = useState<string | null>(null)
   const [mediaStatus, setMediaStatus] = useState<MediaStatusEvent | null>(null)
   const [programIdx, setProgramIdx] = useState(0)
@@ -142,6 +143,8 @@ export function App(): React.JSX.Element {
       setProfiles(b.profiles)
       setScreens(b.screens)
     })
+    void window.scriptureShow.getWinState().then((ws) => setWinState(ws)).catch(() => {})
+    const offWin = window.scriptureShow.onWinState((ws) => setWinState(ws))
     const offState = window.scriptureShow.onState((s) => {
       setState(s)
       if (Array.isArray(s.screens)) setScreens(s.screens)
@@ -157,6 +160,7 @@ export function App(): React.JSX.Element {
     })
     const offMedia = window.scriptureShow.onMediaStatus((m) => setMediaStatus(m))
     return () => {
+      offWin()
       offState()
       offCfg()
       offThm()
@@ -289,8 +293,14 @@ export function App(): React.JSX.Element {
     void window.scriptureShow.setMonitorMode(nextMode)
   }, [state])
 
+  const toggleAppMaximize = useCallback(() => {
+    void window.scriptureShow.toggleMaximize().then((ws) => setWinState(ws))
+  }, [])
+
   const toggleAppFullscreen = useCallback(() => {
-    void window.scriptureShow.toggleAppFullscreen().then(setAppFullscreen)
+    void window.scriptureShow.toggleAppFullscreen().then((fs) => {
+      setWinState((prev) => ({ ...prev, fullscreen: fs }))
+    })
   }, [])
 
   const toggleDisplay1Fullscreen = useCallback(() => {
@@ -481,7 +491,8 @@ export function App(): React.JSX.Element {
         <HeaderBar
           config={config}
           state={state}
-          appFullscreen={appFullscreen}
+          appMaximized={winState.maximized}
+          appFullscreen={winState.fullscreen}
           t={t}
           onTogglePanel={togglePanel}
           onOpenVoiceTab={openVoiceSetup}
@@ -489,7 +500,7 @@ export function App(): React.JSX.Element {
           onToggleNight={() => saveConfig({ nightMode: !config.nightMode })}
           onToggleOnTop={() => saveConfig({ alwaysOnTop: !config.alwaysOnTop })}
           onToggleVoice={() => void toggleVoiceListen()}
-          onToggleAppFullscreen={toggleAppFullscreen}
+          onToggleMaximize={toggleAppMaximize}
           onToggleDisplay1Fullscreen={toggleDisplay1Fullscreen}
           onOpenHelp={() => setHelpOpen(true)}
         />
@@ -697,7 +708,10 @@ export function App(): React.JSX.Element {
         {helpOpen && (
           <div className="modal-backdrop" data-modal-open="1" onClick={() => setHelpOpen(false)}>
             <div className="modal-card" onClick={(e) => e.stopPropagation()} style={{ width: 420 }}>
-              <h3 style={{ margin: '0 0 8px' }}>ScriptureShow — Keyboard Shortcuts</h3>
+              <div className="row" style={{ gap: 10, marginBottom: 8 }}>
+                <img src={appLogo} alt="ScriptureShow" width={36} height={36} style={{ display: 'block', flexShrink: 0 }} />
+                <h3 style={{ margin: 0 }}>ScriptureShow — Keyboard Shortcuts</h3>
+              </div>
               <div className="field-grid" style={{ fontSize: 11 }}>
                 {DEFAULT_SHORTCUTS.map((s) => (
                   <React.Fragment key={s.id}>

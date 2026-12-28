@@ -30,6 +30,8 @@ const api = {
   openPath: (p: string) => ipcRenderer.invoke('shell:openPath', p),
   openDisplaySettings: () => ipcRenderer.invoke('shell:displaySettings'),
   setAlwaysOnTop: (on: boolean) => ipcRenderer.invoke('win:alwaysOnTop', on),
+  getWinState: () => ipcRenderer.invoke('win:getState') as Promise<{ maximized: boolean; fullscreen: boolean }>,
+  toggleMaximize: () => ipcRenderer.invoke('win:toggleMaximize') as Promise<{ maximized: boolean; fullscreen: boolean }>,
   toggleAppFullscreen: () => ipcRenderer.invoke('win:toggleFullscreen') as Promise<boolean>,
   toggleDisplayFullscreen: (displayId: 1 | 2 | 3 | 4) => ipcRenderer.invoke('display:toggleFullscreen', displayId) as Promise<boolean>,
   minimize: () => ipcRenderer.invoke('win:minimize'),
@@ -140,6 +142,11 @@ const api = {
     const fn = (_e: unknown, id: string) => cb(id)
     ipcRenderer.on('shortcut', fn)
     return () => { ipcRenderer.removeListener('shortcut', fn) }
+  },
+  onWinState: (cb: (s: { maximized: boolean; fullscreen: boolean }) => void) => {
+    const fn = (_e: unknown, s: { maximized: boolean; fullscreen: boolean }) => cb(s)
+    ipcRenderer.on('win:state', fn)
+    return () => { ipcRenderer.removeListener('win:state', fn) }
   }
 }
 

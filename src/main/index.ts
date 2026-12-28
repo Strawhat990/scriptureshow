@@ -38,6 +38,18 @@ let mainWindow: BrowserWindow | null = null
 let ndiMonWindow: BrowserWindow | null = null
 let lastMainDisplayId: number | null = null
 let screenBoundsTimer: NodeJS.Timeout | null = null
+
+function resolveAppIconPath(): string | undefined {
+  const candidates = [
+    path.join(process.resourcesPath || '', 'icons', 'icon.ico'),
+    path.join(app.getAppPath(), 'resources', 'icons', 'icon.ico'),
+    path.join(process.cwd(), 'resources', 'icons', 'icon.ico'),
+    path.join(process.resourcesPath || '', 'icons', 'icon-256.png'),
+    path.join(app.getAppPath(), 'resources', 'icons', 'icon-256.png'),
+    path.join(process.cwd(), 'resources', 'icons', 'icon-256.png')
+  ]
+  return candidates.find((p) => p && fs.existsSync(p))
+}
 let store: ConfigStore
 let bibleDb: BibleDatabase
 let media: MediaManager
@@ -182,6 +194,7 @@ function createMainWindow(): void {
     y: safe.y,
     minWidth: Math.min(1024, screen.getPrimaryDisplay().workArea.width),
     minHeight: Math.min(640, screen.getPrimaryDisplay().workArea.height),
+    icon: resolveAppIconPath(),
     frame: false,
     titleBarStyle: 'hidden',
     backgroundColor: store.config.nightMode ? '#0f172a' : '#dbeafe',
@@ -198,8 +211,17 @@ function createMainWindow(): void {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.reload()
   })
 
+  const pushWinState = () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return
+    mainWindow.webContents.send('win:state', {
+      maximized: mainWindow.isMaximized(),
+      fullscreen: mainWindow.isFullScreen()
+    })
+  }
+
   mainWindow.webContents.on('did-finish-load', () => {
     applyMainWindowZoom()
+    pushWinState()
   })
   if (safe.isMaximized) {
     mainWindow.maximize()
@@ -234,8 +256,10 @@ function createMainWindow(): void {
   }
   mainWindow.on('resized', persistBounds)
   mainWindow.on('moved', persistBounds)
-  mainWindow.on('maximize', persistBounds)
-  mainWindow.on('unmaximize', persistBounds)
+  mainWindow.on('maximize', () => { pushWinState(); persistBounds() })
+  mainWindow.on('unmaximize', () => { pushWinState(); persistBounds() })
+  mainWindow.on('enter-full-screen', pushWinState)
+  mainWindow.on('leave-full-screen', pushWinState)
   mainWindow.on('closed', () => {
     if (resizeTimer) clearTimeout(resizeTimer)
     mainWindow = null
@@ -257,6 +281,7 @@ function openNdiMonitorWindow(): void {
     resizable: !nm.lockSizePosition,
     movable: !nm.lockSizePosition,
     title: 'ScriptureShow — NDI Video Monitor',
+    icon: resolveAppIconPath(),
     backgroundColor: '#000000',
     webPreferences: {
       preload: path.join(__dirname, '../preload/main.js'),
@@ -324,6 +349,9 @@ function pushState(): void {
 }
 
 app.whenReady().then(async () => {
+  if (process.platform === 'win32') {
+    app.setAppUserModelId('org.scriptureshow.app')
+  }
   applyCspHeader(session.defaultSession, process.env.ELECTRON_RENDERER_URL)
   store = new ConfigStore(profileName)
   bibleDb = new BibleDatabase(store.biblesDir)

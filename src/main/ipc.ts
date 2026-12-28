@@ -215,9 +215,26 @@ export function registerIpc(deps: IpcDeps): void {
     getMainWindow()?.setAlwaysOnTop(on)
     return on
   })
+  ipcMain.handle('win:getState', () => {
+    const w = getMainWindow()
+    if (!w || w.isDestroyed()) return { maximized: false, fullscreen: false }
+    return { maximized: w.isMaximized(), fullscreen: w.isFullScreen() }
+  })
+  ipcMain.handle('win:toggleMaximize', () => {
+    const w = getMainWindow()
+    if (!w || w.isDestroyed()) return { maximized: false, fullscreen: false }
+    if (w.isFullScreen()) {
+      w.setFullScreen(false)
+    } else if (w.isMaximized()) {
+      w.unmaximize()
+    } else {
+      w.maximize()
+    }
+    return { maximized: w.isMaximized(), fullscreen: w.isFullScreen() }
+  })
   ipcMain.handle('win:toggleFullscreen', () => {
     const w = getMainWindow()
-    if (!w) return false
+    if (!w || w.isDestroyed()) return false
     const next = !w.isFullScreen()
     w.setFullScreen(next)
     return next

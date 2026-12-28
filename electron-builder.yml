@@ -24,7 +24,12 @@ extraResources:
     to: data
     filter:
       - "**/*"
+  - from: resources/icons
+    to: icons
+    filter:
+      - "**/*"
 win:
+  icon: resources/icons/icon.ico
   target:
     - target: nsis
       arch:
@@ -36,6 +41,9 @@ nsis:
   createDesktopShortcut: true
   createStartMenuShortcut: true
   shortcutName: ScriptureShow
+  installerIcon: resources/icons/icon.ico
+  uninstallerIcon: resources/icons/icon.ico
+  installerHeaderIcon: resources/icons/icon.ico
 publish:
   - provider: github
     owner: Strawhat990
