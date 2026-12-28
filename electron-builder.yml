@@ -28,6 +28,10 @@ extraResources:
     to: icons
     filter:
       - "**/*"
+  - from: node_modules/ffmpeg-static
+    to: ffmpeg
+    filter:
+      - "ffmpeg.exe"
 win:
   icon: resources/icons/icon.ico
   target:

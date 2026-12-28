@@ -26,6 +26,7 @@ import { SearchPanel } from './components/panels/SearchPanel'
 import { HistoryPanel } from './components/panels/HistoryPanel'
 import { VoicePanel } from './components/panels/VoicePanel'
 import { OptionsPanel, type OptionsTabId } from './components/panels/OptionsPanel'
+import { SetupWizardModal } from './components/SetupWizardModal'
 import appLogo from './assets/logo.png'
 
 // Inline AudioWorklet processor: off-thread 16 kHz mono Int16 resampling from any hardware sampleRate
@@ -93,6 +94,7 @@ export function App(): React.JSX.Element {
   const [optionsTab, setOptionsTab] = useState<OptionsTabId>('themes')
   const [helpOpen, setHelpOpen] = useState(false)
   const [voiceSettingsOpen, setVoiceSettingsOpen] = useState(false)
+  const [setupWizardOpen, setSetupWizardOpen] = useState(false)
   const [winState, setWinState] = useState({ maximized: false, fullscreen: false })
   const [micError, setMicError] = useState<string | null>(null)
   const [mediaStatus, setMediaStatus] = useState<MediaStatusEvent | null>(null)
@@ -658,6 +660,7 @@ export function App(): React.JSX.Element {
                     micError={micError}
                     settingsOpen={voiceSettingsOpen}
                     onSettingsOpenChange={setVoiceSettingsOpen}
+                    onOpenSystemSetup={() => setSetupWizardOpen(true)}
                     onToggleListen={() => void toggleVoiceListen()}
                     onStopWorker={stopVoiceWorker}
                     onSaveConfig={saveConfig}
@@ -724,12 +727,15 @@ export function App(): React.JSX.Element {
                 <code style={{ fontWeight: 700 }}>Ctrl+Wheel</code>
                 <span>Zoom Monitor preview</span>
               </div>
-              <div className="row" style={{ justifyContent: 'flex-end', marginTop: 10 }}>
+              <div className="row" style={{ justifyContent: 'space-between', marginTop: 10 }}>
+                <button className="ui-btn" onClick={() => { setHelpOpen(false); setSetupWizardOpen(true) }}>System Setup…</button>
                 <button className="ui-btn primary" onClick={() => setHelpOpen(false)}>Close</button>
               </div>
             </div>
           </div>
         )}
+
+        <SetupWizardModal open={setupWizardOpen} onClose={() => setSetupWizardOpen(false)} />
       </div>
     </ErrorBoundary>
   )

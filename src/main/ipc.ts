@@ -13,6 +13,13 @@ import type { NdiManager } from './ndiManager'
 import type { VoiceManager } from './voiceManager'
 import type { AppUpdater } from './updater'
 import { isAllowedOpenPath } from './security'
+import {
+  cancelActiveSetup,
+  checkSystemReadiness,
+  installNdiRuntime,
+  runVoiceSetup,
+  type SetupProgressEvent
+} from './systemCheck'
 
 export interface IpcDeps {
   store: ConfigStore
@@ -553,4 +560,42 @@ export function registerIpc(deps: IpcDeps): void {
   ipcMain.handle('updater:check', () => updater.checkForUpdates(true))
   ipcMain.handle('updater:download', () => updater.downloadUpdate())
   ipcMain.handle('updater:install', () => updater.installAndRestart())
+
+  // System Readiness & 1-Click Installer
+  const emitSetup = (ev: SetupProgressEvent) => {
+    const mw = getMainWindow()
+    if (mw && !mw.isDestroyed()) mw.webContents.send('system:setupProgress', ev)
+  }
+  ipcMain.handle('system:check', () => checkSystemReadiness())
+  ipcMain.handle('system:cancelSetup', () => cancelActiveSetup())
+  ipcMain.handle('system:installNdi', async () => {
+    const ok = await installNdiRuntime(emitSetup)
+    if (ok) {
+      void ndi.start()
+      display.pushUpdate('none')
+    }
+    return { ok, readiness: checkSystemReadiness() }
+  })
+  ipcMain.handle('system:setupVoice', async (_e, opts?: { includeConformer?: boolean; skipModels?: boolean }) => {
+    const ok = await runVoiceSetup(
+      { includeConformer: Boolean(opts?.includeConformer), skipModels: Boolean(opts?.skipModels) },
+      emitSetup
+    )
+    if (ok) {
+      void voice.startWorker()
+    }
+    return { ok, readiness: checkSystemReadiness() }
+  })
+  ipcMain.handle('system:installVoiceOffline', async () => {
+    const res = await dialog.showOpenDialog({
+      title: 'Select Offline Voice Bundle Folder (USB)',
+      properties: ['openDirectory']
+    })
+    if (res.canceled || !res.filePaths[0]) return { ok: false, canceled: true, readiness: checkSystemReadiness() }
+    const ok = await runVoiceSetup({ offlineBundle: res.filePaths[0] }, emitSetup)
+    if (ok) {
+      void voice.startWorker()
+    }
+    return { ok, canceled: false, readiness: checkSystemReadiness() }
+  })
 }

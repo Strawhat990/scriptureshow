@@ -4,6 +4,7 @@ import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import type { MediaAsset, MediaStatusEvent, ThemeConfig } from '@shared/types'
+import { resolveFfmpegExe } from './systemCheck'
 
 const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.svg'])
 const VIDEO_EXTS = new Set(['.mp4', '.webm', '.mov', '.m4v'])
@@ -252,7 +253,7 @@ export class MediaManager extends EventEmitter {
     if (fs.existsSync(posterPath)) return Promise.resolve(posterId)
 
     return new Promise((resolve) => {
-      const ff = spawn('ffmpeg', [
+      const ff = spawn(resolveFfmpegExe().path, [
         '-y', '-ss', '0.5', '-i', videoPath,
         '-vframes', '1', '-vf', 'scale=320:-2', '-q:v', '4', posterPath
       ], { windowsHide: true, stdio: 'ignore' })
@@ -264,7 +265,7 @@ export class MediaManager extends EventEmitter {
   private transcodeToMp4(src: string, dest: string, origName: string): Promise<void> {
     const tmp = `${dest}.${process.pid}.tmp.mp4`
     return new Promise((resolve, reject) => {
-      const ff = spawn('ffmpeg', [
+      const ff = spawn(resolveFfmpegExe().path, [
         '-y', '-i', src,
         '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21',
         '-pix_fmt', 'yuv420p', '-movflags', '+faststart',

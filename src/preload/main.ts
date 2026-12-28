@@ -112,6 +112,15 @@ const api = {
   downloadUpdate: () => ipcRenderer.invoke('updater:download'),
   installUpdate: () => ipcRenderer.invoke('updater:install'),
 
+  // System Readiness & 1-Click Installer
+  checkSystem: () => ipcRenderer.invoke('system:check') as Promise<import('@shared/types').SystemReadiness>,
+  installNdi: () => ipcRenderer.invoke('system:installNdi') as Promise<{ ok: boolean; readiness: import('@shared/types').SystemReadiness }>,
+  setupVoice: (opts?: { includeConformer?: boolean; skipModels?: boolean }) =>
+    ipcRenderer.invoke('system:setupVoice', opts) as Promise<{ ok: boolean; readiness: import('@shared/types').SystemReadiness }>,
+  installVoiceOffline: () =>
+    ipcRenderer.invoke('system:installVoiceOffline') as Promise<{ ok: boolean; canceled?: boolean; readiness: import('@shared/types').SystemReadiness }>,
+  cancelSetup: () => ipcRenderer.invoke('system:cancelSetup') as Promise<boolean>,
+
   // Subscriptions
   onState: (cb: (s: LiveState) => void) => {
     const fn = (_e: unknown, s: LiveState) => cb(s)
@@ -147,6 +156,11 @@ const api = {
     const fn = (_e: unknown, s: { maximized: boolean; fullscreen: boolean }) => cb(s)
     ipcRenderer.on('win:state', fn)
     return () => { ipcRenderer.removeListener('win:state', fn) }
+  },
+  onSetupProgress: (cb: (ev: import('@shared/types').SetupProgressEvent) => void) => {
+    const fn = (_e: unknown, ev: import('@shared/types').SetupProgressEvent) => cb(ev)
+    ipcRenderer.on('system:setupProgress', fn)
+    return () => { ipcRenderer.removeListener('system:setupProgress', fn) }
   }
 }
 

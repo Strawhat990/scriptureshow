@@ -13,6 +13,7 @@ import { DisplayManager } from './displayManager'
 import { AppUpdater } from './updater'
 import { registerIpc } from './ipc'
 import { applyCspHeader, hardenWebContents } from './security'
+import { cancelActiveSetup } from './systemCheck'
 
 const profileArg = process.argv.find((a) => a.startsWith('--profile='))
 const rawProfile = profileArg ? profileArg.slice('--profile='.length).replace(/^"|"$/g, '') : 'Default'
@@ -336,6 +337,7 @@ function cleanupResources(): void {
     screen.removeListener('display-metrics-changed', onMainDisplayChange)
   } catch {}
   globalShortcut.unregisterAll()
+  cancelActiveSetup()
   display?.closeAll()
   voice?.stop()
   ndi?.stop()

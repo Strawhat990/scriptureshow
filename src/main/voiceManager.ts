@@ -7,6 +7,7 @@ import { app } from 'electron'
 import { arbitrateTranscripts } from '@shared/refParser'
 import type { SearchResult, VoiceConfig, VoiceStatus } from '@shared/types'
 import type { BibleDatabase } from './bibleDb'
+import { findVoicePythonExe, getVoiceWorkerDir } from './systemCheck'
 
 /**
  * Supervises the local offline Python GPU voice worker (`python/voice-worker/server.py`).
@@ -58,20 +59,11 @@ export class VoiceManager extends EventEmitter {
   }
 
   private getWorkerDir(): string {
-    const candidates = [
-      path.join(process.resourcesPath || '', 'voice-worker'),
-      path.join(app.getAppPath(), 'python', 'voice-worker'),
-      path.join(process.cwd(), 'python', 'voice-worker')
-    ]
-    return candidates.find((p) => fs.existsSync(path.join(p, 'server.py'))) || candidates[candidates.length - 1]
+    return getVoiceWorkerDir()
   }
 
   private findPythonExe(workerDir: string): string | null {
-    const candidates = [
-      path.join(process.env.LOCALAPPDATA || '', 'ScriptureShow', 'voice-venv', 'Scripts', 'python.exe'),
-      path.join(workerDir, '.venv', 'Scripts', 'python.exe')
-    ]
-    return candidates.find((p) => fs.existsSync(p)) || null
+    return findVoicePythonExe(workerDir)
   }
 
   private clearReconnect(): void {
@@ -87,7 +79,7 @@ export class VoiceManager extends EventEmitter {
     const pyExe = this.findPythonExe(workerDir)
     if (!pyExe) {
       this.status.workerState = 'missing-env'
-      this.status.error = 'Voice Python venv not found. Run python\\voice-worker\\setup_rtx5080.ps1.'
+      this.status.error = 'Voice engine not installed yet. Click Setup to auto-install for this PC.'
       this.emit('status', this.status)
       return
     }

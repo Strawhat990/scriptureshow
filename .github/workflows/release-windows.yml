@@ -38,6 +38,13 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Ensure bundled ffmpeg.exe is present
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "node_modules/ffmpeg-static/ffmpeg.exe")) {
+            node node_modules/ffmpeg-static/install.js
+          }
+
       - name: Build NDI 6 sidecar (NdiBridge.exe)
         run: npm run build:ndi
 
@@ -52,6 +59,31 @@ jobs:
 
       - name: Package NSIS installer + latest.yml + blockmap
         run: npx electron-builder --win nsis --publish never
+
+      - name: Smoke-check packaged resources
+        shell: pwsh
+        run: |
+          $res = "release/win-unpacked/resources"
+          $checks = @(
+            "$res/ndi-bridge/NdiBridge.exe",
+            "$res/ffmpeg/ffmpeg.exe",
+            "$res/voice-worker/setup_voice.ps1",
+            "$res/data/bibles/kjv.json",
+            "$res/data/bibles/web.json",
+            "$res/data/bibles/ta.json",
+            "$res/data/bibles/hi.json",
+            "$res/icons/icon.ico"
+          )
+          foreach ($p in $checks) {
+            if (-not (Test-Path $p)) { throw "Missing packaged resource: $p" }
+          }
+          & "$res/ffmpeg/ffmpeg.exe" -version | Select-Object -First 1
+          $errs = $null
+          $null = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path "$res/voice-worker/setup_voice.ps1").Path, [ref]$null, [ref]$errs)
+          if ($errs.Count -gt 0) { throw "setup_voice.ps1 parse error: $($errs[0].Message)" }
+          $ndiSize = (Get-Item "$res/ndi-bridge/NdiBridge.exe").Length
+          if ($ndiSize -lt 20000000) { throw "NdiBridge.exe looks framework-dependent ($ndiSize bytes), expected self-contained!" }
+          Write-Host "Packaged resource smoke check passed (NdiBridge=$ndiSize bytes)."
 
       - name: Verify updater artifacts exist
         shell: pwsh

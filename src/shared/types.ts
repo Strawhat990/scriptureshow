@@ -594,3 +594,21 @@ export interface VerseDbEntry {
   ref: VerseRef
   note?: string
 }
+
+export interface SetupProgressEvent {
+  task: 'ndi' | 'voice'
+  step: string
+  pct: number
+  msg: string
+  done?: boolean
+  error?: string
+}
+
+export interface SystemReadiness {
+  ndiRuntime: { ok: boolean; version: string | null; dir: string | null }
+  ndiBridge: { ok: boolean; path: string | null }
+  ffmpeg: { ok: boolean; path: string | null; bundled: boolean }
+  voiceVenv: { ok: boolean; pythonPath: string | null }
+  voiceModels: { ok: boolean; dir: string; installed: string[] }
+  freeDiskGb: number
+}

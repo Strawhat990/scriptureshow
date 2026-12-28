@@ -8,7 +8,7 @@ Thumbs.db
 # Native build outputs
 native/ndi-bridge/bin/
 native/ndi-bridge/obj/
-resources/ndi-bridge/*.pdb
+resources/ndi-bridge/
 *.blockmap
 latest.yml
 # Python venv & caches

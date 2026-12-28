@@ -10,6 +10,7 @@ interface Props {
   micError?: string | null
   settingsOpen: boolean
   onSettingsOpenChange: (open: boolean) => void
+  onOpenSystemSetup?: () => void
   onToggleListen: () => void
   onStopWorker: () => void
   onSaveConfig: (patch: Partial<AppConfig>) => void
@@ -56,6 +57,7 @@ export function VoicePanel({
   micError,
   settingsOpen,
   onSettingsOpenChange,
+  onOpenSystemSetup,
   onToggleListen,
   onStopWorker,
   onSaveConfig,
@@ -172,6 +174,16 @@ export function VoicePanel({
         )}
         {micError && <div style={{ color: '#b91c1c', wordBreak: 'break-word' }}>Mic: {micError}</div>}
         {vs.error && <div style={{ color: '#b91c1c', wordBreak: 'break-word' }}>{vs.error}</div>}
+        {vs.workerState === 'missing-env' && onOpenSystemSetup && (
+          <button
+            type="button"
+            className="ui-btn primary"
+            style={{ width: '100%', marginTop: 3, padding: '2px 5px', fontSize: 10 }}
+            onClick={onOpenSystemSetup}
+          >
+            Install Voice / System Setup
+          </button>
+        )}
       </div>
 
       {/* Compact side-by-side Language & Trigger selects */}
@@ -391,7 +403,15 @@ export function VoicePanel({
               </div>
             </div>
 
-            <div className="row" style={{ justifyContent: 'flex-end', marginTop: 10 }}>
+            <div className="row" style={{ justifyContent: 'space-between', marginTop: 10 }}>
+              {onOpenSystemSetup ? (
+                <button
+                  className="ui-btn"
+                  onClick={() => { onSettingsOpenChange(false); onOpenSystemSetup() }}
+                >
+                  System Setup & Readiness…
+                </button>
+              ) : <span />}
               <button className="ui-btn primary" onClick={() => onSettingsOpenChange(false)}>Done</button>
             </div>
           </div>
