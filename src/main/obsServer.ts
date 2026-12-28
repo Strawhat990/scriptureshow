@@ -527,7 +527,27 @@ function formatTextHtml(raw, woc, showWoc, hl, hlCol) {
 }
 
 let lastVidUrl = '';
+let lastVidStart = 0;
+let lastVidEnd = 0;
+let lastVidPaused = false;
 let lastTs = 0;
+function getVidBounds(dur) {
+  if (!dur || !isFinite(dur) || dur <= 0) return { start: 0, end: 0 };
+  const gap = Math.min(0.5, dur * 0.5);
+  const s = Math.max(0, Math.min(dur - gap, lastVidStart || 0));
+  const rawE = lastVidEnd > 0 ? lastVidEnd : dur;
+  const e = Math.max(Math.min(dur, s + gap), Math.min(dur, rawE));
+  return { start: s, end: e };
+}
+function enforceVidLoop(v) {
+  if (!v || v.paused || v.seeking || lastVidPaused || v.readyState < 1) return;
+  const dur = v.duration;
+  if (!dur || !isFinite(dur) || dur <= 0) return;
+  const b = getVidBounds(dur);
+  if (b.end > b.start && (v.currentTime >= b.end - 0.04 || v.currentTime < b.start - 0.25)) {
+    try { v.currentTime = b.start; } catch {}
+  }
+}
 function applyProgress(ratio, width, color) {
   const prog = document.getElementById('progress');
   if (ratio !== undefined && width > 0) {
@@ -597,12 +617,37 @@ function render(s) {
   } else if (th.background === 'Video' && th.bgVidUrl) {
     bg.style.background = 'transparent'; bg.style.animation = 'none';
     const spd = Math.max(0.25, Math.min(4, th.bgVidSpeed || 1));
+    lastVidStart = Number(th.bgVidStart) || 0;
+    lastVidEnd = Number(th.bgVidEnd) || 0;
+    lastVidPaused = Boolean(th.bgVidPaused);
+    bgVid.loop = false;
     if (lastVidUrl !== th.bgVidUrl) {
       lastVidUrl = th.bgVidUrl;
       bgVid.src = th.bgVidUrl;
-      bgVid.onloadedmetadata = () => { bgVid.playbackRate = spd; };
+      bgVid.onloadedmetadata = () => {
+        bgVid.playbackRate = spd;
+        const b = getVidBounds(bgVid.duration);
+        try { bgVid.currentTime = b.start; } catch {}
+        if (lastVidPaused) bgVid.pause();
+        else bgVid.play().catch(()=>{});
+      };
+      bgVid.ontimeupdate = () => enforceVidLoop(bgVid);
+      bgVid.onended = () => {
+        if (lastVidPaused) return;
+        const b = getVidBounds(bgVid.duration);
+        try { bgVid.currentTime = b.start; } catch {}
+        bgVid.play().catch(()=>{});
+      };
       bgVid.load();
-      bgVid.play().catch(()=>{});
+    } else {
+      if (bgVid.readyState >= 1) {
+        const b = getVidBounds(bgVid.duration);
+        if (b.end > b.start && (bgVid.currentTime < b.start - 0.25 || bgVid.currentTime >= b.end - 0.04)) {
+          try { bgVid.currentTime = b.start; } catch {}
+        }
+      }
+      if (lastVidPaused) bgVid.pause();
+      else bgVid.play().catch(()=>{});
     }
     bgVid.playbackRate = spd;
     bgVid.style.display = 'block';

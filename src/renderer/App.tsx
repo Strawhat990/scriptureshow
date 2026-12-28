@@ -18,7 +18,7 @@ import { publishMicLevel } from './lib/micLevelBus'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { HeaderBar } from './components/HeaderBar'
 import { ReferencePanel } from './components/panels/ReferencePanel'
-import { BrowserPanel } from './components/panels/BrowserPanel'
+import { BrowserPanel, type BrowserMode } from './components/panels/BrowserPanel'
 import { ControlPanel } from './components/panels/ControlPanel'
 import { MonitorPanel } from './components/panels/MonitorPanel'
 import { ProgramPanel } from './components/panels/ProgramPanel'
@@ -89,7 +89,7 @@ export function App(): React.JSX.Element {
   const [screens, setScreens] = useState<ScreenInfo[]>([])
   const [profiles, setProfiles] = useState<string[]>(['Default'])
   const [state, setState] = useState<LiveState | null>(null)
-  const [browserMode, setBrowserMode] = useState<'books' | 'chapters' | 'verses'>('verses')
+  const [browserMode, setBrowserMode] = useState<BrowserMode>('verses')
   const [optionsTab, setOptionsTab] = useState<OptionsTabId>('themes')
   const [helpOpen, setHelpOpen] = useState(false)
   const [voiceSettingsOpen, setVoiceSettingsOpen] = useState(false)

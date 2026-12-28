@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Check, Copy, Eraser, FolderOpen, Maximize2, Minimize2, Monitor, Play, Plus, RefreshCw, Save, Trash2, Upload, X } from 'lucide-react'
+import { Check, Copy, Eraser, FolderOpen, Maximize2, Minimize2, Monitor, Pause, Play, Plus, RefreshCw, Save, Trash2, Upload, X } from 'lucide-react'
 import type {
   AppConfig,
   BackgroundMode,
@@ -22,7 +22,9 @@ import type {
 } from '@shared/types'
 import { argbToCss, DEFAULT_EFFECTS, DEFAULT_ENHANCE, normalizeArgbHex, SKIN_PRESETS } from '@shared/defaults'
 import { ASPECT_MODE_OPTIONS, computeCanvasSize, fitRectInContainer, formatAspectLabel, OUTPUT_RESOLUTION_OPTIONS, resolveTargetDisplay, UI_SCALE_OPTIONS, type OutputResolutionMode } from '@shared/displayUtils'
+import { formatMediaTime, normalizeVideoTrim, shouldLoopVideoTime } from '@shared/videoTrim'
 import { ColorButton } from '../ColorPickerDialog'
+import { DualRangeSlider } from '../DualRangeSlider'
 import { SlideCanvas, textStyleCss } from '../SlideCanvas'
 import { ConfirmModal, PromptModal } from '../PromptModal'
 import { AutoPlayPanel } from './AutoPlayPanel'
@@ -367,6 +369,10 @@ export function OptionsPanel({
   const [mediaError, setMediaError] = useState<string | null>(null)
   const [copiedUrl, setCopiedUrl] = useState(false)
   const [ndiFrame, setNdiFrame] = useState<string | null>(null)
+  const previewVideoRef = useRef<HTMLVideoElement | null>(null)
+  const [vidDuration, setVidDuration] = useState(0)
+  const [vidDraftTrim, setVidDraftTrim] = useState<{ start: number; end: number } | null>(null)
+  const [vidDragging, setVidDragging] = useState(false)
   const [promptState, setPromptState] = useState<{
     title: string
     fields: Array<{ key: string; label: string; defaultValue: string }>
@@ -397,6 +403,13 @@ export function OptionsPanel({
 
   const activeTheme = themes.find((th) => th.id === config.activeThemeId) || themes[0]
 
+  // Reset local preview video duration & drag draft when switching theme or video asset
+  useEffect(() => {
+    setVidDuration(activeTheme.bgVidDuration || 0)
+    setVidDraftTrim(null)
+    setVidDragging(false)
+  }, [activeTheme.id, activeTheme.bgVidUrl])
+
   const updateTheme = (patch: Partial<ThemeConfig>) => {
     const next = themes.map((th) => (th.id === activeTheme.id ? { ...th, ...patch } : th))
     onSaveThemes(next)
@@ -415,11 +428,17 @@ export function OptionsPanel({
       if (asset.kind === 'image') {
         updateTheme({ background: 'Picture', bgPicPath: asset.storedPath, bgPicUrl: asset.url })
       } else {
+        setVidDuration(0)
+        setVidDraftTrim(null)
         updateTheme({
           background: 'Video',
           bgVidPath: asset.storedPath,
           bgVidUrl: asset.url,
-          bgVidPosterUrl: asset.thumbUrl
+          bgVidPosterUrl: asset.thumbUrl,
+          bgVidStart: 0,
+          bgVidEnd: undefined,
+          bgVidPaused: false,
+          bgVidDuration: undefined
         })
       }
     } catch (err) {
@@ -827,7 +846,7 @@ export function OptionsPanel({
                     border: `2px dashed ${dragOverMedia ? '#2563eb' : 'var(--border-col)'}`,
                     background: dragOverMedia ? 'rgba(51,153,255,0.16)' : 'var(--bg-input)',
                     borderRadius: 5,
-                    padding: '10px 8px',
+                    padding: '6px 8px',
                     textAlign: 'center',
                     fontSize: 10.5
                   }}
@@ -856,11 +875,23 @@ export function OptionsPanel({
                   <button
                     className="ui-btn"
                     title="Clear media"
-                    onClick={() =>
-                      activeTheme.background === 'Picture'
-                        ? updateTheme({ bgPicPath: '', bgPicUrl: '' })
-                        : updateTheme({ bgVidPath: '', bgVidUrl: '', bgVidPosterUrl: '' })
-                    }
+                    onClick={() => {
+                      if (activeTheme.background === 'Picture') {
+                        updateTheme({ bgPicPath: '', bgPicUrl: '' })
+                      } else {
+                        setVidDuration(0)
+                        setVidDraftTrim(null)
+                        updateTheme({
+                          bgVidPath: '',
+                          bgVidUrl: '',
+                          bgVidPosterUrl: '',
+                          bgVidStart: 0,
+                          bgVidEnd: undefined,
+                          bgVidPaused: false,
+                          bgVidDuration: undefined
+                        })
+                      }
+                    }}
                   >
                     <X size={11} />
                   </button>
@@ -891,22 +922,178 @@ export function OptionsPanel({
                 {activeTheme.background === 'Picture' && activeTheme.bgPicUrl && (
                   <img src={activeTheme.bgPicUrl} alt="" style={{ width: '100%', height: 92, flexShrink: 0, objectFit: 'cover', borderRadius: 4, border: '1px solid var(--border-col)' }} />
                 )}
-                {activeTheme.background === 'Video' && (
-                  <>
-                    {activeTheme.bgVidUrl && (
-                      <video
-                        key={activeTheme.bgVidUrl}
-                        src={activeTheme.bgVidUrl}
-                        autoPlay
-                        loop
-                        muted
-                        playsInline
-                        style={{ width: '100%', height: 92, flexShrink: 0, objectFit: 'cover', borderRadius: 4, border: '1px solid var(--border-col)' }}
-                      />
-                    )}
-                    <SliderRow label="Playback Speed" value={activeTheme.bgVidSpeed} min={0.25} max={3} step={0.05} unit="×" onChange={(bgVidSpeed) => updateTheme({ bgVidSpeed })} />
-                  </>
-                )}
+                {activeTheme.background === 'Video' && (() => {
+                  const totalDur = vidDuration > 0 ? vidDuration : (activeTheme.bgVidDuration || 0)
+                  const activeTrim = normalizeVideoTrim(
+                    vidDraftTrim ? vidDraftTrim.start : activeTheme.bgVidStart,
+                    vidDraftTrim ? vidDraftTrim.end : activeTheme.bgVidEnd,
+                    totalDur
+                  )
+                  const isPaused = Boolean(activeTheme.bgVidPaused)
+                  const seekPreview = (t: number) => {
+                    const v = previewVideoRef.current
+                    if (!v || !Number.isFinite(t)) return
+                    try { v.currentTime = Math.max(0, Math.min(totalDur || v.duration || t, t)) } catch {}
+                  }
+                  const hasCustomTrim =
+                    totalDur > 0 && (activeTrim.start > 0.05 || activeTrim.end < totalDur - 0.05)
+
+                  return (
+                    <>
+                      {activeTheme.bgVidUrl && (
+                        <>
+                          <video
+                            key={activeTheme.bgVidUrl}
+                            ref={previewVideoRef}
+                            src={activeTheme.bgVidUrl}
+                            autoPlay={!isPaused}
+                            muted
+                            playsInline
+                            onLoadedMetadata={(e) => {
+                              const el = e.currentTarget
+                              const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 0
+                              setVidDuration(dur)
+                              el.playbackRate = Math.max(0.25, Math.min(4, activeTheme.bgVidSpeed || 1))
+                              const norm = normalizeVideoTrim(activeTheme.bgVidStart, activeTheme.bgVidEnd, dur)
+                              try { el.currentTime = norm.start } catch {}
+                              if (isPaused) {
+                                el.pause()
+                              } else {
+                                void el.play().catch(() => {})
+                              }
+                              if (dur > 0 && Math.abs((activeTheme.bgVidDuration || 0) - dur) > 0.25) {
+                                updateTheme({ bgVidDuration: Number(dur.toFixed(2)) })
+                              }
+                            }}
+                            onTimeUpdate={(e) => {
+                              if (vidDragging) return
+                              const el = e.currentTarget
+                              const dur = el.duration || totalDur
+                              if (!dur || dur <= 0 || el.paused || el.seeking) return
+                              const norm = normalizeVideoTrim(
+                                vidDraftTrim ? vidDraftTrim.start : activeTheme.bgVidStart,
+                                vidDraftTrim ? vidDraftTrim.end : activeTheme.bgVidEnd,
+                                dur
+                              )
+                              if (shouldLoopVideoTime(el.currentTime, norm.start, norm.end, dur)) {
+                                try { el.currentTime = norm.start } catch {}
+                              }
+                            }}
+                            onEnded={(e) => {
+                              if (vidDragging || isPaused) return
+                              const el = e.currentTarget
+                              const norm = normalizeVideoTrim(activeTheme.bgVidStart, activeTheme.bgVidEnd, el.duration || totalDur)
+                              try { el.currentTime = norm.start } catch {}
+                              void el.play().catch(() => {})
+                            }}
+                            style={{ width: '100%', height: 84, flexShrink: 0, objectFit: 'cover', borderRadius: 4, border: '1px solid var(--border-col)' }}
+                          />
+
+                          {/* Dual-handle non-destructive timeframe selector */}
+                          <div
+                            style={{
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: 4,
+                              padding: '5px 7px',
+                              borderRadius: 4,
+                              border: '1px solid var(--border-col)',
+                              background: 'rgba(255,255,255,0.48)'
+                            }}
+                          >
+                            <div className="row" style={{ justifyContent: 'space-between', fontSize: 10.5 }}>
+                              <span data-role="video-trim-readout" style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>
+                                Start: {formatMediaTime(activeTrim.start)} | End: {formatMediaTime(activeTrim.end)} | Clip: {formatMediaTime(activeTrim.clipDuration)}
+                              </span>
+                              <span className="muted" style={{ fontSize: 10 }}>
+                                Total: {formatMediaTime(totalDur)}
+                              </span>
+                            </div>
+                            <DualRangeSlider
+                              min={0}
+                              max={Math.max(1, totalDur || 1)}
+                              start={activeTrim.start}
+                              end={totalDur > 0 ? activeTrim.end : 1}
+                              disabled={totalDur <= 0}
+                              onDragStateChange={(dragging) => {
+                                setVidDragging(dragging)
+                                const v = previewVideoRef.current
+                                if (!v) return
+                                if (dragging) {
+                                  v.pause()
+                                } else if (!activeTheme.bgVidPaused) {
+                                  const norm = normalizeVideoTrim(
+                                    vidDraftTrim ? vidDraftTrim.start : activeTheme.bgVidStart,
+                                    vidDraftTrim ? vidDraftTrim.end : activeTheme.bgVidEnd,
+                                    v.duration || totalDur
+                                  )
+                                  if (v.currentTime >= norm.end - 0.04 || v.currentTime < norm.start) {
+                                    try { v.currentTime = norm.start } catch {}
+                                  }
+                                  void v.play().catch(() => {})
+                                }
+                              }}
+                              onChange={(s, e) => setVidDraftTrim({ start: s, end: e })}
+                              onSeek={seekPreview}
+                              onCommit={(s, e) => {
+                                setVidDraftTrim(null)
+                                updateTheme({
+                                  bgVidStart: s,
+                                  bgVidEnd: e,
+                                  bgVidDuration: totalDur > 0 ? Number(totalDur.toFixed(2)) : activeTheme.bgVidDuration
+                                })
+                              }}
+                            />
+                            <div className="row" style={{ justifyContent: 'space-between', gap: 6 }}>
+                              <button
+                                type="button"
+                                data-role="video-play-pause"
+                                className={`ui-btn ${isPaused ? 'ok' : 'primary'}`}
+                                style={{ padding: '2px 10px', fontWeight: 600 }}
+                                onClick={() => {
+                                  const nextPaused = !isPaused
+                                  updateTheme({ bgVidPaused: nextPaused })
+                                  const v = previewVideoRef.current
+                                  if (v) {
+                                    if (nextPaused) {
+                                      v.pause()
+                                    } else {
+                                      const dur = v.duration || totalDur
+                                      const norm = normalizeVideoTrim(activeTheme.bgVidStart, activeTheme.bgVidEnd, dur)
+                                      if (v.currentTime >= norm.end - 0.04 || v.currentTime < norm.start) {
+                                        try { v.currentTime = norm.start } catch {}
+                                      }
+                                      void v.play().catch(() => {})
+                                    }
+                                  }
+                                }}
+                              >
+                                {isPaused ? <><Play size={11} /> Play</> : <><Pause size={11} /> Pause</>}
+                              </button>
+                              <button
+                                type="button"
+                                className="ui-btn"
+                                disabled={!hasCustomTrim}
+                                style={{ padding: '2px 8px', fontSize: 10.5 }}
+                                onClick={() => {
+                                  setVidDraftTrim(null)
+                                  updateTheme({ bgVidStart: 0, bgVidEnd: undefined })
+                                  seekPreview(0)
+                                }}
+                              >
+                                Reset Full
+                              </button>
+                            </div>
+                          </div>
+                        </>
+                      )}
+                      <SliderRow label="Playback Speed" value={activeTheme.bgVidSpeed} min={0.25} max={3} step={0.05} unit="×" onChange={(bgVidSpeed) => {
+                        updateTheme({ bgVidSpeed })
+                        if (previewVideoRef.current) previewVideoRef.current.playbackRate = Math.max(0.25, Math.min(4, bgVidSpeed))
+                      }} />
+                    </>
+                  )
+                })()}
               </div>
             )}
 

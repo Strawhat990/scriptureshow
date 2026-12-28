@@ -9,6 +9,7 @@ import {
   formatTagPrefix
 } from '@shared/slideFit'
 import { parseWordsOfChrist } from '@shared/textFormatter'
+import { normalizeVideoTrim, shouldLoopVideoTime } from '@shared/videoTrim'
 
 interface SlideCanvasProps {
   slide: SlidePayload
@@ -466,10 +467,45 @@ export function SlideCanvas({ slide, editableLayout, onChangeBoxes, ndiFrameData
   }, [th.background, picSrc, vidSrc])
 
   useEffect(() => {
-    if (videoRef.current) {
-      videoRef.current.playbackRate = Math.max(0.25, Math.min(4, th.bgVidSpeed || 1))
+    const el = videoRef.current
+    if (!el) return
+    el.playbackRate = Math.max(0.25, Math.min(4, th.bgVidSpeed || 1))
+    if (th.bgVidPaused) {
+      el.pause()
+      return
     }
-  }, [th.bgVidSpeed, vidSrc])
+    if (el.readyState >= 1 && !el.seeking) {
+      const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 0
+      if (dur > 0) {
+        const norm = normalizeVideoTrim(th.bgVidStart, th.bgVidEnd, dur)
+        if (shouldLoopVideoTime(el.currentTime, norm.start, norm.end, dur)) {
+          try { el.currentTime = norm.start } catch {}
+        }
+      }
+    }
+    void el.play().catch(() => {})
+  }, [th.bgVidSpeed, th.bgVidStart, th.bgVidEnd, th.bgVidPaused, vidSrc])
+
+  // High-precision bounded loop guard (catches endTime accurately even at 3x speed or short clips)
+  useEffect(() => {
+    if (th.background !== 'Video' || !vidSrc || th.bgVidPaused) return
+    let raf = 0
+    const tick = () => {
+      const el = videoRef.current
+      if (el && !el.paused && !el.seeking && el.readyState >= 1) {
+        const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 0
+        if (dur > 0) {
+          const norm = normalizeVideoTrim(th.bgVidStart, th.bgVidEnd, dur)
+          if (shouldLoopVideoTime(el.currentTime, norm.start, norm.end, dur)) {
+            try { el.currentTime = norm.start } catch {}
+          }
+        }
+      }
+      raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [th.background, vidSrc, th.bgVidStart, th.bgVidEnd, th.bgVidPaused])
 
   useLayoutEffect(() => {
     if (!scaleToFit) {
@@ -642,12 +678,38 @@ export function SlideCanvas({ slide, editableLayout, onChangeBoxes, ndiFrameData
               key={vidSrc}
               ref={videoRef}
               src={vidSrc}
-              autoPlay
-              loop
+              autoPlay={!th.bgVidPaused}
               muted
               playsInline
               onLoadedMetadata={(e) => {
-                e.currentTarget.playbackRate = Math.max(0.25, Math.min(4, th.bgVidSpeed || 1))
+                const el = e.currentTarget
+                el.playbackRate = Math.max(0.25, Math.min(4, th.bgVidSpeed || 1))
+                const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 0
+                if (dur > 0) {
+                  const norm = normalizeVideoTrim(th.bgVidStart, th.bgVidEnd, dur)
+                  try { el.currentTime = norm.start } catch {}
+                }
+                if (th.bgVidPaused) el.pause()
+                else void el.play().catch(() => {})
+              }}
+              onTimeUpdate={(e) => {
+                const el = e.currentTarget
+                const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 0
+                if (!dur || el.paused || el.seeking || th.bgVidPaused) return
+                const norm = normalizeVideoTrim(th.bgVidStart, th.bgVidEnd, dur)
+                if (shouldLoopVideoTime(el.currentTime, norm.start, norm.end, dur)) {
+                  try { el.currentTime = norm.start } catch {}
+                }
+              }}
+              onEnded={(e) => {
+                if (th.bgVidPaused) return
+                const el = e.currentTarget
+                const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 0
+                if (dur > 0) {
+                  const norm = normalizeVideoTrim(th.bgVidStart, th.bgVidEnd, dur)
+                  try { el.currentTime = norm.start } catch {}
+                }
+                void el.play().catch(() => {})
               }}
               onError={() => setMediaErr('Video failed to play (try re-uploading to auto-transcode)')}
               style={{ width: '100%', height: '100%', objectFit: 'cover' }}

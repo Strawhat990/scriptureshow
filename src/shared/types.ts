@@ -218,6 +218,10 @@ export interface ThemeConfig {
   bgVidUrl?: string
   bgVidPosterUrl?: string
   bgVidSpeed: number
+  bgVidStart?: number // trim start timestamp in seconds (default 0)
+  bgVidEnd?: number // trim end timestamp in seconds (undefined/0 = full duration)
+  bgVidPaused?: boolean // freeze background video on current frame
+  bgVidDuration?: number // cached total video duration in seconds
   bgAniColor1: string
   bgAniColor2: string
   bgAniColor3: string

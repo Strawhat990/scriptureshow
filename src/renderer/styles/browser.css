@@ -193,3 +193,76 @@ body.bs-night .bs-jump-label { color: #e2e8f0; }
 }
 body.bs-night .bs-jump-num { color: #93c5fd; }
 body.bs-night .bs-jump-num.active { background: #2563eb; color: #fff; }
+
+/* Guided Step-by-Step Bible Picker Breadcrumb */
+.bs-crumb-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 2px 3px;
+  font-size: 11.5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.55);
+  border: 1px solid rgba(125, 158, 197, 0.45);
+  flex-shrink: 0;
+}
+body.bs-night .bs-crumb-bar {
+  background: rgba(15, 23, 42, 0.55);
+  border-color: #334a6d;
+}
+.bs-crumb-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: #113e9c;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.bs-crumb-btn:hover {
+  background: rgba(59, 130, 246, 0.16);
+  border-color: rgba(59, 130, 246, 0.45);
+}
+.bs-crumb-btn.active {
+  color: var(--text-main);
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.72);
+  border-color: var(--border-col);
+}
+body.bs-night .bs-crumb-btn { color: #93c5fd; }
+body.bs-night .bs-crumb-btn.active { color: #f8fafc; background: rgba(37, 99, 235, 0.28); border-color: #3b82f6; }
+.bs-crumb-sep {
+  color: var(--text-muted);
+  font-size: 11px;
+  user-select: none;
+}
+
+.bs-step-grid-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  border-bottom: 1px solid rgba(125, 158, 197, 0.35);
+  background: rgba(59, 116, 196, 0.08);
+  flex-shrink: 0;
+}
+.bs-num-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
+  gap: 4px;
+  padding: 6px;
+  align-content: start;
+  overflow: auto;
+}
+.bs-num-tile {
+  height: 32px;
+  font-size: 12.5px;
+  font-weight: 600;
+}

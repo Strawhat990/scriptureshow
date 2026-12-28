@@ -1,13 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react'
+import { ArrowLeft } from 'lucide-react'
 import type { AppConfig, LiveState, VerseRecord, VerseRef } from '@shared/types'
 import { BIBLE_BOOKS, formatRefLabel, getBookById } from '@shared/books'
 import { parseWordsOfChrist } from '@shared/textFormatter'
 
+export type BrowserMode = 'books' | 'chapters' | 'pick-verse' | 'verses'
+
 interface Props {
   config: AppConfig
   state: LiveState
-  mode: 'books' | 'chapters' | 'verses'
-  onSetMode: (m: 'books' | 'chapters' | 'verses') => void
+  mode: BrowserMode
+  onSetMode: (m: BrowserMode) => void
   onPreview: (ref: VerseRef) => void
   onShow: (ref: VerseRef) => void
   onFreeze: () => void
@@ -29,22 +32,55 @@ export function BrowserPanel({
   onChangeFontSize
 }: Props): React.JSX.Element {
   const [chapterData, setChapterData] = useState<Record<string, VerseRecord[]>>({})
+  // Guided selection state kept local until the user explicitly chooses a verse in Step 3
+  const [pickedBookId, setPickedBookId] = useState<number>(state.previewRef.book)
+  const [pickedChapter, setPickedChapter] = useState<number>(state.previewRef.chapter)
+
   const rowRefs = useRef<Record<number, HTMLTableRowElement | null>>({})
   const lastClickedKeyRef = useRef<string>('')
+  const pendingScrollKeyRef = useRef<string>('')
   const lastHighlightRef = useRef<string>('')
   const mouseDownPosRef = useRef<{ x: number; y: number } | null>(null)
   const dragIntentRef = useRef(false)
 
   const ref = state.previewRef
-  const book = getBookById(ref.book) || BIBLE_BOOKS[0]
+  const activeBook = getBookById(ref.book) || BIBLE_BOOKS[0]
+  const draftBook = getBookById(pickedBookId) || activeBook
   const activeVers = config.activeVersions.length ? config.activeVersions : ['KJV']
-  const chCount = book.chapterCounts.length
-  const vCount = book.chapterCounts[ref.chapter - 1] || 1
+  const chCount = activeBook.chapterCounts.length
+  const vCount = activeBook.chapterCounts[ref.chapter - 1] || 1
+  const draftChCount = draftBook.chapterCounts.length
+  const draftVCount = draftBook.chapterCounts[Math.max(0, Math.min(draftChCount - 1, pickedChapter - 1))] || 1
 
-  // Only scroll when the reference changed EXTERNALLY (Voice, Search, Reference, PgUp/PgDn) — never on direct mouse click!
+  // Keep draft picker synced whenever user enters Step 2/3 from Verse Browser
+  const openBooksStep = () => {
+    setPickedBookId(ref.book)
+    setPickedChapter(ref.chapter)
+    onSetMode('books')
+  }
+  const openChaptersStep = (bookId = mode === 'pick-verse' ? pickedBookId : ref.book) => {
+    setPickedBookId(bookId)
+    setPickedChapter(1)
+    onSetMode('chapters')
+  }
+  const openPickVerseStep = (bookId = pickedBookId, chapter = mode === 'verses' ? ref.chapter : pickedChapter) => {
+    setPickedBookId(bookId)
+    setPickedChapter(chapter)
+    onSetMode('pick-verse')
+  }
+
+  // Scroll Verse Browser to active verse (centered when opened from Step 3 guided picker!)
   useEffect(() => {
     if (mode !== 'verses') return
     const key = `${ref.book}:${ref.chapter}:${ref.verse}`
+    if (pendingScrollKeyRef.current === key) {
+      const tr = rowRefs.current[ref.verse]
+      if (tr) {
+        tr.scrollIntoView({ block: 'center', behavior: 'auto' })
+        pendingScrollKeyRef.current = ''
+      }
+      return
+    }
     if (lastClickedKeyRef.current === key) {
       lastClickedKeyRef.current = ''
       return
@@ -95,63 +131,179 @@ export function BrowserPanel({
 
   const selectVerseDirect = (v: number) => {
     lastClickedKeyRef.current = `${ref.book}:${ref.chapter}:${v}`
-    // Clear accidental leftover selection so subsequent clicks always register cleanly
     try { window.getSelection()?.removeAllRanges() } catch {}
     onPreview({ book: ref.book, chapter: ref.chapter, verse: v })
   }
 
+  const commitGuidedVerse = (v: number, goLive = false) => {
+    const target: VerseRef = { book: pickedBookId, chapter: pickedChapter, verse: v }
+    pendingScrollKeyRef.current = `${target.book}:${target.chapter}:${target.verse}`
+    try { window.getSelection()?.removeAllRanges() } catch {}
+    if (goLive) onShow(target)
+    else onPreview(target)
+    onSetMode('verses')
+  }
+
+  const bookLabel = (b: typeof activeBook) => (config.language === 'ta' ? b.taName : b.enName)
+  const crumbBook = mode === 'verses' ? activeBook : draftBook
+  const crumbChapter = mode === 'verses' ? ref.chapter : pickedChapter
+
   return (
     <div className="col" style={{ height: '100%', gap: 3 }}>
-      {/* Bold reference header strip matching photo */}
-      <div style={{ fontWeight: 700, fontSize: 12, padding: '1px 2px', color: 'var(--text-main)' }}>
-        {formatRefLabel(ref.book, ref.chapter, ref.verse, ref.endVerse, config.language, activeVers[0])}
+      {/* Clickable Breadcrumb Navigation Bar (Book > Chapter > Verse) */}
+      <div className="bs-crumb-bar" data-role="browser-breadcrumb">
+        <button
+          type="button"
+          className={`bs-crumb-btn ${mode === 'books' ? 'active' : ''}`}
+          onClick={openBooksStep}
+          title="Step 1: Pick a Bible Book [F8]"
+        >
+          Books
+        </button>
+        {(mode === 'chapters' || mode === 'pick-verse' || mode === 'verses') && (
+          <>
+            <span className="bs-crumb-sep">›</span>
+            <button
+              type="button"
+              className={`bs-crumb-btn ${mode === 'chapters' ? 'active' : ''}`}
+              onClick={() => openChaptersStep(crumbBook.id)}
+              title="Step 2: Pick a Chapter"
+            >
+              {bookLabel(crumbBook)}
+            </button>
+          </>
+        )}
+        {(mode === 'pick-verse' || mode === 'verses') && (
+          <>
+            <span className="bs-crumb-sep">›</span>
+            <button
+              type="button"
+              className={`bs-crumb-btn ${mode === 'pick-verse' ? 'active' : ''}`}
+              onClick={() => openPickVerseStep(crumbBook.id, crumbChapter)}
+              title="Step 3: Pick a Verse"
+            >
+              Ch {crumbChapter}
+            </button>
+          </>
+        )}
+        {mode === 'verses' && (
+          <>
+            <span className="bs-crumb-sep">›</span>
+            <button
+              type="button"
+              className="bs-crumb-btn active"
+              onClick={() => openPickVerseStep(ref.book, ref.chapter)}
+              title={`Current: ${formatRefLabel(ref.book, ref.chapter, ref.verse, ref.endVerse, config.language, activeVers[0])}`}
+            >
+              v.{ref.verse}{ref.endVerse && ref.endVerse > ref.verse ? `–${ref.endVerse}` : ''}
+            </button>
+            <span className="muted" style={{ marginLeft: 'auto', fontSize: 10, paddingRight: 3 }}>
+              [{activeVers[0]}]
+            </span>
+          </>
+        )}
       </div>
 
-      {/* Books color-coded grid */}
+      {/* STEP 1: Book Selection Grid */}
       {mode === 'books' && (
-        <div className="white-box grow" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(98px, 1fr))', gap: 3, padding: 4, alignContent: 'start' }}>
-          {BIBLE_BOOKS.map((b) => (
-            <button
-              key={b.id}
-              className={`ui-btn cat-${b.category}`}
-              style={{ fontSize: 11, fontWeight: b.id === ref.book ? 700 : 500, border: b.id === ref.book ? '2px solid #1d4ed8' : '1px solid #64748b' }}
-              onClick={() => {
-                onPreview({ book: b.id, chapter: 1, verse: 1 })
-                onSetMode('chapters')
-              }}
-            >
-              {config.language === 'ta' ? b.taName : b.enName}
+        <div className="white-box grow col" style={{ gap: 0, overflow: 'hidden' }} data-browser-step="books">
+          <div className="bs-step-grid-hdr">
+            <span>Step 1 of 3 — Select a Book</span>
+            <button type="button" className="ui-btn" style={{ padding: '1px 6px', fontSize: 10.5 }} onClick={() => onSetMode('verses')}>
+              Back to Browser
             </button>
-          ))}
-        </div>
-      )}
-
-      {/* Chapter grid */}
-      {mode === 'chapters' && (
-        <div className="white-box grow" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(42px, 1fr))', gap: 3, padding: 4, alignContent: 'start' }}>
-          {book.chapterCounts.map((_, idx) => {
-            const c = idx + 1
-            return (
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(104px, 1fr))', gap: 3, padding: 5, alignContent: 'start', overflow: 'auto', flex: 1 }}>
+            {BIBLE_BOOKS.map((b) => (
               <button
-                key={c}
-                className={`ui-btn ${c === ref.chapter ? 'primary' : ''}`}
+                key={b.id}
+                type="button"
+                className={`ui-btn cat-${b.category}`}
+                style={{
+                  fontSize: 11,
+                  fontWeight: b.id === ref.book ? 700 : 500,
+                  border: b.id === ref.book ? '2px solid #1d4ed8' : '1px solid #64748b',
+                  padding: '4px 5px'
+                }}
                 onClick={() => {
-                  onPreview({ book: ref.book, chapter: c, verse: 1 })
-                  onSetMode('verses')
+                  setPickedBookId(b.id)
+                  setPickedChapter(1)
+                  onSetMode('chapters')
                 }}
               >
-                {c}
+                {bookLabel(b)}
               </button>
-            )
-          })}
+            ))}
+          </div>
         </div>
       )}
 
-      {/* Photo-matched Crisp White Verse Browser + Inline Chapters/Verses Jump Grids */}
+      {/* STEP 2: Chapter Selection Grid */}
+      {mode === 'chapters' && (
+        <div className="white-box grow col" style={{ gap: 0, overflow: 'hidden' }} data-browser-step="chapters">
+          <div className="bs-step-grid-hdr">
+            <button type="button" className="ui-btn" style={{ padding: '1px 6px', fontSize: 10.5 }} onClick={openBooksStep}>
+              <ArrowLeft size={11} /> Books
+            </button>
+            <span>Step 2 of 3 — {bookLabel(draftBook)} ({draftChCount} chapters)</span>
+          </div>
+          <div className="bs-num-grid grow">
+            {draftBook.chapterCounts.map((_, idx) => {
+              const c = idx + 1
+              const isCurrent = draftBook.id === ref.book && c === ref.chapter
+              return (
+                <button
+                  key={c}
+                  type="button"
+                  className={`ui-btn bs-num-tile ${isCurrent ? 'primary' : ''}`}
+                  onClick={() => {
+                    setPickedChapter(c)
+                    onSetMode('pick-verse')
+                  }}
+                >
+                  {c}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* STEP 3: Verse Selection Grid (navigates to Verse Browser ONLY after choosing a verse) */}
+      {mode === 'pick-verse' && (
+        <div className="white-box grow col" style={{ gap: 0, overflow: 'hidden' }} data-browser-step="pick-verse">
+          <div className="bs-step-grid-hdr">
+            <button type="button" className="ui-btn" style={{ padding: '1px 6px', fontSize: 10.5 }} onClick={() => openChaptersStep(pickedBookId)}>
+              <ArrowLeft size={11} /> Chapters
+            </button>
+            <span>Step 3 of 3 — {bookLabel(draftBook)} {pickedChapter} ({draftVCount} verses)</span>
+          </div>
+          <div className="bs-num-grid grow">
+            {Array.from({ length: draftVCount }, (_, idx) => idx + 1).map((v) => {
+              const isCurrent = draftBook.id === ref.book && pickedChapter === ref.chapter && v === ref.verse
+              return (
+                <button
+                  key={v}
+                  type="button"
+                  className={`ui-btn bs-num-tile ${isCurrent ? 'primary' : ''}`}
+                  title={`Open ${bookLabel(draftBook)} ${pickedChapter}:${v} in Verse Browser (double-click to Go Live)`}
+                  onClick={() => commitGuidedVerse(v, false)}
+                  onDoubleClick={() => commitGuidedVerse(v, true)}
+                >
+                  {v}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* STEP 4: Main Verse Browser + Inline Chapters/Verses Quick-Jump Strip */}
       {mode === 'verses' && (
         <div
           className="white-box grow col"
           style={{ gap: 0, overflow: 'hidden' }}
+          data-browser-step="verses"
         >
           <div
             className="bs-browser grow"
@@ -182,6 +334,7 @@ export function BrowserPanel({
                     <tr
                       key={row.verse}
                       ref={(el) => { rowRefs.current[row.verse] = el }}
+                      data-verse={row.verse}
                       className={cls}
                       onClick={() => {
                         if (dragIntentRef.current) {
@@ -278,12 +431,13 @@ export function BrowserPanel({
         </div>
       )}
 
-      {/* Bottom mode switcher + font zoom slider matching photo */}
+      {/* Bottom mode switcher + font zoom slider */}
       <div className="row" style={{ justifyContent: 'space-between', paddingTop: 2 }}>
         <div className="row" style={{ gap: 2 }}>
-          <button className={`ui-btn ${mode === 'books' ? 'primary' : ''}`} onClick={() => onSetMode('books')}>Books</button>
-          <button className={`ui-btn ${mode === 'chapters' ? 'primary' : ''}`} onClick={() => onSetMode('chapters')}>Chapters</button>
-          <button className={`ui-btn ${mode === 'verses' ? 'primary' : ''}`} onClick={() => onSetMode('verses')}>Verses</button>
+          <button className={`ui-btn ${mode === 'books' ? 'primary' : ''}`} onClick={openBooksStep}>Books</button>
+          <button className={`ui-btn ${mode === 'chapters' ? 'primary' : ''}`} onClick={() => openChaptersStep(ref.book)}>Chapters</button>
+          <button className={`ui-btn ${mode === 'pick-verse' ? 'primary' : ''}`} onClick={() => openPickVerseStep(ref.book, ref.chapter)}>Pick v.</button>
+          <button className={`ui-btn ${mode === 'verses' ? 'primary' : ''}`} onClick={() => onSetMode('verses')}>Browser</button>
         </div>
         <div className="row" style={{ gap: 4 }}>
           <input
@@ -294,7 +448,7 @@ export function BrowserPanel({
             value={config.brwFontSize}
             onChange={(e) => onChangeFontSize(Number(e.target.value))}
             title={`Browser font size (${config.brwFontSize}px)`}
-            style={{ width: 96 }}
+            style={{ width: 92 }}
           />
         </div>
       </div>
