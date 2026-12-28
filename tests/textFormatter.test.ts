@@ -49,10 +49,15 @@ describe('textFormatter', () => {
 
   it('formats bilingual reference header strictly in selection order with bullet separator', () => {
     const ta = { id: 'TAIRV', shortName: 'TA', language: 'Tamil' }
+    const hi = { id: 'HIIRV', shortName: 'HI', language: 'Hindi' }
     const en = { id: 'KJV', shortName: 'KJV', language: 'English' }
     const en2 = { id: 'ESV', shortName: 'ESV', language: 'English' }
     const ref = { book: 1, chapter: 1, verse: 1 }
 
+    expect(formatReferenceHeader(ref, [ta, hi], { ...DEFAULT_ASPECT, refAllBooks: true, addAcronym: false }))
+      .toBe('ஆதியாகமம் • उत्पत्ति 1:1')
+    expect(formatReferenceHeader(ref, [hi, en], { ...DEFAULT_ASPECT, refAllBooks: true, addAcronym: false }))
+      .toBe('उत्पत्ति • Genesis 1:1')
     expect(formatReferenceHeader(ref, [ta, en], { ...DEFAULT_ASPECT, refAllBooks: true, addAcronym: false }))
       .toBe('ஆதியாகமம் • Genesis 1:1')
     expect(formatReferenceHeader(ref, [en, ta], { ...DEFAULT_ASPECT, refAllBooks: true, addAcronym: false }))

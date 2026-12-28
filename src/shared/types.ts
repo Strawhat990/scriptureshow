@@ -15,6 +15,8 @@ export interface BookInfo {
   enShort: string
   taName: string
   taShort: string
+  hiName?: string
+  hiShort?: string
   testament: 'OT' | 'NT'
   category: BookCategory
   chapterCounts: number[] // verse count per chapter (0-indexed)

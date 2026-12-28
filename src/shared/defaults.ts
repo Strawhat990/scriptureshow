@@ -23,7 +23,7 @@ export const SKIN_PRESETS: SkinColors[] = [
 ]
 
 export const DEFAULT_REF_STYLE: TextStyle = {
-  fontFamily: 'Noto Sans Tamil, Century Gothic, Segoe UI, sans-serif',
+  fontFamily: 'Noto Sans Tamil, Noto Sans Devanagari, Century Gothic, Segoe UI, sans-serif',
   fontWeight: 'Bold',
   fontStyle: 'Normal',
   fontStretch: 'Normal',
@@ -42,7 +42,7 @@ export const DEFAULT_REF_STYLE: TextStyle = {
 }
 
 export const DEFAULT_VERSE_STYLE: TextStyle = {
-  fontFamily: 'Noto Sans Tamil, Century Gothic, Segoe UI, sans-serif',
+  fontFamily: 'Noto Sans Tamil, Noto Sans Devanagari, Century Gothic, Segoe UI, sans-serif',
   fontWeight: 'Bold',
   fontStyle: 'Normal',
   fontStretch: 'Normal',
@@ -296,7 +296,7 @@ export const DEFAULT_COPYRIGHT: CopyrightConfig = {
   duration: 0,
   box: { left: 3, top: 86, width: 94, height: 10 },
   style: {
-    fontFamily: 'Noto Sans Tamil, Georgia, serif',
+    fontFamily: 'Noto Sans Tamil, Noto Sans Devanagari, Georgia, serif',
     fontWeight: 'Bold',
     fontStyle: 'Italic',
     fontStretch: 'Normal',
@@ -436,7 +436,7 @@ export function createDefaultConfig(dataOutputDir = ''): AppConfig {
     brwFullChapter: true,
     brwAbcBooks: false,
     brwColorBooks: false,
-    brwFontName: 'Noto Sans Tamil, Trebuchet MS, Segoe UI, sans-serif',
+    brwFontName: 'Noto Sans Tamil, Noto Sans Devanagari, Trebuchet MS, Segoe UI, sans-serif',
     brwFontSize: 15,
     brwCustomCss: '',
     thumbArrange: 'grid',

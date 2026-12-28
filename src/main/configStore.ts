@@ -131,6 +131,16 @@ export class ConfigStore {
             if (next.symmetricalLayout && (next.id === 'royal-blue' || next.id === 'classic-black') && (next.layMargin === 3 || (next.id === 'royal-blue' && next.layMargin === 0.5))) {
               next = { ...next, layMargin: 4, layProp: 13 }
             }
+            const addDevanagari = (fam: string) =>
+              fam && fam.includes('Noto Sans Tamil') && !fam.includes('Noto Sans Devanagari')
+                ? fam.replace('Noto Sans Tamil', 'Noto Sans Tamil, Noto Sans Devanagari')
+                : fam
+            if (next.refStyle) {
+              next = { ...next, refStyle: { ...next.refStyle, fontFamily: addDevanagari(next.refStyle.fontFamily) } }
+            }
+            if (next.verseStyle) {
+              next = { ...next, verseStyle: { ...next.verseStyle, fontFamily: addDevanagari(next.verseStyle.fontFamily) } }
+            }
             return next
           })
         }

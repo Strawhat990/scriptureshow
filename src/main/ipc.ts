@@ -35,6 +35,7 @@ let cachedFonts: string[] | null = null
 const BUNDLED_FONTS = [
   'Noto Sans Tamil',
   'Noto Serif Tamil',
+  'Noto Sans Devanagari',
   'Segoe UI',
   'Trebuchet MS',
   'Georgia',
@@ -234,7 +235,7 @@ export function registerIpc(deps: IpcDeps): void {
   ipcMain.handle('bible:importDialog', async () => {
     const res = await dialog.showOpenDialog({
       title: 'Import Bible Module',
-      filters: [{ name: 'Bible Modules', extensions: ['json', 'xml', 'osis', 'bib'] }],
+      filters: [{ name: 'Bible Modules', extensions: ['json', 'xml', 'osis', 'usfx', 'bib'] }],
       properties: ['openFile']
     })
     if (res.canceled || !res.filePaths[0]) return null

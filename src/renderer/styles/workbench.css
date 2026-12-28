@@ -11,6 +11,12 @@
   font-weight: 100 900;
   font-display: swap;
 }
+@font-face {
+  font-family: "Noto Sans Devanagari";
+  src: url("../assets/fonts/NotoSansDevanagari.ttf") format("truetype");
+  font-weight: 100 900;
+  font-display: swap;
+}
 
 :root {
   /* Classic BibleShow 5.4 Sky-Blue Aero Skin (default) */
@@ -74,7 +80,7 @@ html, body, #root {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  font-family: "Noto Sans Tamil", "Segoe UI", Tahoma, sans-serif;
+  font-family: "Noto Sans Tamil", "Noto Sans Devanagari", "Segoe UI", Tahoma, sans-serif;
   font-size: var(--app-font-size);
   background: var(--bg-desktop);
   color: var(--text-main);

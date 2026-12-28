@@ -276,9 +276,10 @@ function buildOverlayHtml(displayId: number): string {
 <style>
   @font-face { font-family: "Noto Sans Tamil"; src: url("/fonts/NotoSansTamil.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
   @font-face { font-family: "Noto Serif Tamil"; src: url("/fonts/NotoSerifTamil.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
+  @font-face { font-family: "Noto Sans Devanagari"; src: url("/fonts/NotoSansDevanagari.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
   @keyframes bs-grad-shift { 0% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } 100% { background-position: 0% 50%; } }
   * { box-sizing: border-box; }
-  html, body { margin: 0; padding: 0; width: 100vw; height: 100vh; overflow: hidden; background: transparent; font-family: "Noto Sans Tamil", "Segoe UI", sans-serif; }
+  html, body { margin: 0; padding: 0; width: 100vw; height: 100vh; overflow: hidden; background: transparent; font-family: "Noto Sans Tamil", "Noto Sans Devanagari", "Segoe UI", sans-serif; }
   #root { width: 100vw; height: 100vh; display: flex; align-items: center; justify-content: center; overflow: hidden; }
   #stage { position: relative; width: 1920px; height: 1080px; overflow: hidden; transform-origin: center center; transition: opacity 0.35s ease; flex-shrink: 0; }
   #stage.hidden { opacity: 0; }
@@ -365,7 +366,7 @@ function mapWeight(w) {
   return k === 'normal' ? 400 : k === 'medium' ? 500 : k === 'semibold' ? 600 : k === 'extrabold' ? 800 : k === 'black' ? 900 : 700;
 }
 function applyStyle(boxEl, innerEl, st, endHyphen, lh) {
-  innerEl.style.fontFamily = st.fontFamily || '"Noto Sans Tamil", "Segoe UI", sans-serif';
+  innerEl.style.fontFamily = st.fontFamily || '"Noto Sans Tamil", "Noto Sans Devanagari", "Segoe UI", sans-serif';
   innerEl.style.fontWeight = mapWeight(st.fontWeight);
   innerEl.style.fontStyle = (st.fontStyle || 'Normal').toLowerCase();
   innerEl.style.fontStretch = (st.fontStretch || 'Normal').toLowerCase();

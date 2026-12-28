@@ -89,7 +89,7 @@ export function ReferencePanel({
             </button>
           )}
         </div>
-        <div className="white-box" style={{ height: 84, padding: 1 }}>
+        <div className="white-box" style={{ height: 102, padding: 1 }}>
           {bibles.map((b) => {
             const orderIdx = config.activeVersions.indexOf(b.id)
             const active = orderIdx >= 0

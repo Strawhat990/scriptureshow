@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import MDBReader from 'mdb-reader'
-import type { NormalizedBible, NormalizedBibleBook } from './bibleFormats'
+import { detectBibleLanguage, type NormalizedBible, type NormalizedBibleBook } from './bibleFormats'
 import type { VerseDbEntry } from '@shared/types'
 
 /**
@@ -77,7 +77,7 @@ export function importLegacyBib(filePath: string): NormalizedBible {
       translator: '',
       url: '',
       copyright: 'User Imported',
-      language: /[\u0B80-\u0BFF]/.test(String(rows[0]?.[txtCol] ?? '') + String(rows[1]?.[txtCol] ?? '')) ? 'Tamil' : 'English',
+      language: detectBibleLanguage(String(rows[0]?.[txtCol] ?? '') + String(rows[1]?.[txtCol] ?? '')),
       source: filePath,
       lastUpdate: new Date().toISOString().slice(0, 10),
       hasOT: books.some((b) => b.id <= 39),

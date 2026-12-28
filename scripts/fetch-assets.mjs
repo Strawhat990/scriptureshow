@@ -155,7 +155,176 @@ async function run() {
     console.log('ta.json already present, skipping.')
   }
 
-  // 3. Noto Sans Tamil & Noto Serif Tamil (SIL OFL)
+  // 2b. Hindi IRV Bible (Bridge Connectivity Solutions, CC-BY-SA 4.0)
+  const hiDest = path.join(DATA_DIR, 'hi.json')
+  if (!fs.existsSync(hiDest)) {
+    console.log('Downloading Hindi IRV Bible...')
+    let saved = false
+    for (const candidate of [
+      {
+        name: 'thiagobodruk hi_irvhin',
+        url: 'https://raw.githubusercontent.com/thiagobodruk/bible/master/json/hi_irvhin.json',
+        meta: {
+          id: 'HIIRV',
+          shortName: 'HI',
+          fullName: 'Hindi Indian Revised Version (IRV)',
+          description: 'Hindi Bible — Indian Revised Version 2019 (Bridge Connectivity Solutions)',
+          translator: 'Bridge Connectivity Solutions',
+          url: 'https://github.com/thiagobodruk/bible',
+          copyright: 'CC-BY-SA 4.0',
+          language: 'Hindi',
+          source: 'thiagobodruk/bible (hi_irvhin.json)',
+          lastUpdate: '2019',
+          hasOT: true,
+          hasNT: true,
+          hasApocrypha: false,
+          hasWordsOfChrist: false,
+          protected: false,
+          verseMapping: 'KJV'
+        }
+      },
+      {
+        name: 'thiagobodruk hi_wbt',
+        url: 'https://raw.githubusercontent.com/thiagobodruk/bible/master/json/hi_hin.json',
+        meta: {
+          id: 'HIIRV',
+          shortName: 'HI',
+          fullName: 'Hindi Indian Revised Version (IRV)',
+          description: 'Hindi Bible — Indian Revised Version (Bridge Connectivity Solutions)',
+          translator: 'Bridge Connectivity Solutions',
+          url: 'https://github.com/thiagobodruk/bible',
+          copyright: 'CC-BY-SA 4.0',
+          language: 'Hindi',
+          source: 'thiagobodruk/bible (hi_hin.json)',
+          lastUpdate: '2019',
+          hasOT: true,
+          hasNT: true,
+          hasApocrypha: false,
+          hasWordsOfChrist: false,
+          protected: false,
+          verseMapping: 'KJV'
+        }
+      }
+    ]) {
+      try {
+        const raw = await fetchJson(candidate.url)
+        const norm = normalizeThiagobodruk(raw, candidate.meta)
+        const hasKeyVerses =
+          norm.books.length === 66 &&
+          Boolean(norm.books[0]?.chapters?.[0]?.[0]) &&
+          Boolean(norm.books[42]?.chapters?.[2]?.[15]) &&
+          Boolean(norm.books[42]?.chapters?.[10]?.[34]) &&
+          Boolean(norm.books[16]?.chapters?.[7]?.[8])
+        if (hasKeyVerses) {
+          fs.writeFileSync(hiDest, JSON.stringify(norm), 'utf8')
+          console.log(`Saved hi.json from ${candidate.name} (${norm.books.length} books)`)
+          saved = true
+          break
+        }
+        console.warn(`${candidate.name} did not pass 66-book key-verse check (books=${norm.books.length})`)
+      } catch (err) {
+        console.warn(`${candidate.name} failed:`, err.message)
+      }
+    }
+    if (!saved) console.warn('Could not download Hindi Bible automatically — import one via Bibles tab.')
+  } else {
+    console.log('hi.json already present, skipping.')
+  }
+
+  // 2c. World English Bible (WEB, Public Domain modern English — clean getbible v2 JSON first!)
+  const webDest = path.join(DATA_DIR, 'web.json')
+  if (!fs.existsSync(webDest)) {
+    console.log('Downloading World English Bible (WEB)...')
+    let saved = false
+    for (const candidate of [
+      {
+        name: 'getbible v2 web',
+        url: 'https://api.getbible.net/v2/web.json',
+        meta: {
+          id: 'WEB',
+          shortName: 'WEB',
+          fullName: 'World English Bible (WEB)',
+          description: 'Modern English Public Domain translation (American Edition)',
+          translator: 'Michael Paul Johnson & volunteers',
+          url: 'https://worldenglish.bible/',
+          copyright: 'Public Domain',
+          language: 'English',
+          source: 'getbible.net v2 (web.json)',
+          lastUpdate: '2020',
+          hasOT: true,
+          hasNT: true,
+          hasApocrypha: false,
+          hasWordsOfChrist: false,
+          protected: false,
+          verseMapping: 'KJV'
+        },
+        convert: (raw, meta) => {
+          const books = (raw.books || []).map((b, i) => ({
+            id: Number(b.nr || i + 1),
+            name: b.name || `Book ${i + 1}`,
+            abbrev: '',
+            chapters: (b.chapters || []).map((ch) => {
+              const vs = []
+              for (const v of ch.verses || []) {
+                const idx = Number(v.verse) - 1
+                if (idx >= 0) vs[idx] = String(v.text ?? '').replace(/\s+/g, ' ').trim()
+              }
+              return Array.from({ length: vs.length }, (_, k) => vs[k] ?? '')
+            })
+          }))
+          return { meta, books }
+        }
+      },
+      {
+        name: 'thiagobodruk en_asv',
+        url: 'https://raw.githubusercontent.com/thiagobodruk/bible/master/json/en_asv.json',
+        meta: {
+          id: 'ASV',
+          shortName: 'ASV',
+          fullName: 'American Standard Version (1901)',
+          description: 'Classic English translation (Public Domain)',
+          translator: 'American Revision Committee',
+          url: 'https://github.com/thiagobodruk/bible',
+          copyright: 'Public Domain',
+          language: 'English',
+          source: 'thiagobodruk/bible (en_asv.json)',
+          lastUpdate: '1901',
+          hasOT: true,
+          hasNT: true,
+          hasApocrypha: false,
+          hasWordsOfChrist: false,
+          protected: false,
+          verseMapping: 'KJV'
+        },
+        convert: (raw, meta) => normalizeThiagobodruk(raw, meta)
+      }
+    ]) {
+      try {
+        const raw = await fetchJson(candidate.url)
+        const norm = candidate.convert(raw, candidate.meta)
+        const hasKeyVerses =
+          norm.books.length === 66 &&
+          Boolean(norm.books[0]?.chapters?.[0]?.[0]) &&
+          Boolean(norm.books[42]?.chapters?.[2]?.[15]) &&
+          Boolean(norm.books[42]?.chapters?.[10]?.[34]) &&
+          Boolean(norm.books[16]?.chapters?.[7]?.[8])
+        if (hasKeyVerses) {
+          fs.writeFileSync(webDest, JSON.stringify(norm), 'utf8')
+          console.log(`Saved web.json from ${candidate.name} (${norm.books.length} books)`)
+          saved = true
+          break
+        }
+        console.warn(`${candidate.name} did not pass 66-book key-verse check (books=${norm.books.length})`)
+      } catch (err) {
+        console.warn(`${candidate.name} failed:`, err.message)
+      }
+    }
+    if (!saved) console.warn('Could not download WEB Bible automatically — import one via Bibles tab.')
+  } else {
+    console.log('web.json already present, skipping.')
+  }
+
+  // 3. Noto Sans Tamil, Noto Serif Tamil & Noto Sans Devanagari (SIL OFL)
   const fonts = [
     {
       name: 'NotoSansTamil.ttf',
@@ -164,6 +333,10 @@ async function run() {
     {
       name: 'NotoSerifTamil.ttf',
       url: 'https://github.com/google/fonts/raw/main/ofl/notoseriftamil/NotoSerifTamil%5Bwdth%2Cwght%5D.ttf'
+    },
+    {
+      name: 'NotoSansDevanagari.ttf',
+      url: 'https://github.com/google/fonts/raw/main/ofl/notosansdevanagari/NotoSansDevanagari%5Bwdth%2Cwght%5D.ttf'
     }
   ]
   for (const f of fonts) {
