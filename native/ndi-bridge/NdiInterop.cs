@@ -138,6 +138,7 @@ internal sealed class NdiRuntime
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] public delegate IntPtr SendCreateFn(ref NdiSendCreate settings);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] public delegate void SendDestroyFn(IntPtr instance);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] public delegate void SendVideoAsyncFn(IntPtr instance, ref NdiVideoFrameV2 frame);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] public delegate void SendVideoAsyncNullFn(IntPtr instance, IntPtr frame);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] public delegate bool SendGetTallyFn(IntPtr instance, ref NdiTally tally, uint timeoutMs);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] public delegate IntPtr FindCreateFn(ref NdiFindCreate settings);
@@ -164,6 +165,7 @@ internal sealed class NdiRuntime
     public SendCreateFn SendCreate = null!;
     public SendDestroyFn SendDestroy = null!;
     public SendVideoAsyncFn SendVideoAsync = null!;
+    public SendVideoAsyncNullFn SendVideoAsyncNull = null!;
     public SendGetTallyFn SendGetTally = null!;
 
     public FindCreateFn FindCreate = null!;
@@ -222,6 +224,7 @@ internal sealed class NdiRuntime
         rt.SendCreate = rt.GetProc<SendCreateFn>("NDIlib_send_create");
         rt.SendDestroy = rt.GetProc<SendDestroyFn>("NDIlib_send_destroy");
         rt.SendVideoAsync = rt.GetProc<SendVideoAsyncFn>("NDIlib_send_send_video_async_v2");
+        rt.SendVideoAsyncNull = rt.GetProc<SendVideoAsyncNullFn>("NDIlib_send_send_video_async_v2");
         rt.SendGetTally = rt.GetProc<SendGetTallyFn>("NDIlib_send_get_tally");
 
         rt.FindCreate = rt.GetProc<FindCreateFn>("NDIlib_find_create_v2");

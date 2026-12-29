@@ -544,7 +544,7 @@ export interface NdiStatus {
   framesSent?: number
   lastFrameSize?: string
   sources: string[]
-  activeSenders: Record<number, { name: string; fps: number; onProgram: boolean; onPreview: boolean; framesSent?: number }>
+  activeSenders: Record<number, { name: string; fps: number; onProgram: boolean; onPreview: boolean; framesSent?: number; actualFps?: number }>
   error?: string
 }
 

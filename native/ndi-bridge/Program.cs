@@ -14,7 +14,7 @@ internal sealed class SenderSlot : IDisposable
     public string Name { get; }
     public int Fps { get; set; }
     public IntPtr Handle { get; }
-    private readonly IntPtr[] _buffers = new IntPtr[2];
+    private readonly IntPtr[] _buffers = new IntPtr[3];
     private int _bufBytes;
     private int _activeBuf;
     private readonly object _lock = new();
@@ -22,8 +22,30 @@ internal sealed class SenderSlot : IDisposable
     private bool _hasFrame;
     private long _lastSendMs;
     private long _framesSent;
+    private long _fpsWindowStartMs;
+    private long _fpsWindowFrames;
+    private double _actualFps;
+
+    // Precomputed 64 KB straight-alpha LUT: UnpremulLut[(alpha << 8) | channel] = clamp(round(channel * 255 / alpha))
+    private static readonly byte[] UnpremulLut = BuildUnpremulLut();
+
+    private static byte[] BuildUnpremulLut()
+    {
+        var lut = new byte[256 * 256];
+        for (int a = 1; a < 256; a++)
+        {
+            int row = a << 8;
+            for (int v = 0; v < 256; v++)
+            {
+                int val = (v * 255 + (a >> 1)) / a;
+                lut[row + v] = val > 255 ? (byte)255 : (byte)val;
+            }
+        }
+        return lut;
+    }
 
     public long FramesSent => Interlocked.Read(ref _framesSent);
+    public double ActualFps => Math.Round(Volatile.Read(ref _actualFps), 1);
 
     public SenderSlot(NdiRuntime rt, int displayId, string name, int fps)
     {
@@ -31,6 +53,7 @@ internal sealed class SenderSlot : IDisposable
         DisplayId = displayId;
         Name = name;
         Fps = Math.Clamp(fps, 1, 120);
+        _fpsWindowStartMs = Environment.TickCount64;
         var namePtr = Marshal.StringToCoTaskMemUTF8(name);
         try
         {
@@ -38,7 +61,7 @@ internal sealed class SenderSlot : IDisposable
             {
                 NdiName = namePtr,
                 Groups = IntPtr.Zero,
-                ClockVideo = true,
+                ClockVideo = true, // Keep NDI source timing clocked for OBS DistroAV compatibility
                 ClockAudio = false
             };
             Handle = rt.SendCreate(ref cfg);
@@ -51,7 +74,7 @@ internal sealed class SenderSlot : IDisposable
         }
     }
 
-    public void SendBgra(int width, int height, int fpsN, int fpsD, bool hasAlpha, byte[] data, int byteLen)
+    public unsafe void SendBgra(int width, int height, int fpsN, int fpsD, bool hasAlpha, bool premultiplied, byte[] data, int byteLen)
     {
         // Enforce even dimensions safely so NDI 6 4:2:2 internal encoding never silently crops or stalls
         int safeW = width & ~1;
@@ -66,23 +89,64 @@ internal sealed class SenderSlot : IDisposable
         {
             if (_bufBytes < dstLen)
             {
-                if (_buffers[0] != IntPtr.Zero) Marshal.FreeHGlobal(_buffers[0]);
-                if (_buffers[1] != IntPtr.Zero) Marshal.FreeHGlobal(_buffers[1]);
-                _buffers[0] = Marshal.AllocHGlobal(dstLen);
-                _buffers[1] = Marshal.AllocHGlobal(dstLen);
+                // Flush any in-flight async send before freeing old unmanaged buffers (prevents use-after-free on resolution change)
+                if (_hasFrame && Handle != IntPtr.Zero)
+                {
+                    _rt.SendVideoAsyncNull(Handle, IntPtr.Zero);
+                    _hasFrame = false;
+                }
+                for (int b = 0; b < _buffers.Length; b++)
+                {
+                    if (_buffers[b] != IntPtr.Zero) Marshal.FreeHGlobal(_buffers[b]);
+                    _buffers[b] = Marshal.AllocHGlobal(dstLen);
+                }
                 _bufBytes = dstLen;
             }
             var idx = _activeBuf;
-            _activeBuf = 1 - _activeBuf;
-            if (srcStride == dstStride)
+            _activeBuf = (_activeBuf + 1) % _buffers.Length;
+            byte* dstBase = (byte*)_buffers[idx];
+
+            fixed (byte* srcBase = data)
+            fixed (byte* lut = UnpremulLut)
             {
-                Marshal.Copy(data, 0, _buffers[idx], dstLen);
-            }
-            else
-            {
-                for (int y = 0; y < safeH; y++)
+                if (hasAlpha && premultiplied)
                 {
-                    Marshal.Copy(data, y * srcStride, _buffers[idx] + y * dstStride, dstStride);
+                    for (int y = 0; y < safeH; y++)
+                    {
+                        byte* srcRow = srcBase + y * srcStride;
+                        byte* dstRow = dstBase + y * dstStride;
+                        for (int x = 0; x < dstStride; x += 4)
+                        {
+                            byte a = srcRow[x + 3];
+                            if (a == 255)
+                            {
+                                *(uint*)(dstRow + x) = *(uint*)(srcRow + x);
+                            }
+                            else if (a == 0)
+                            {
+                                *(uint*)(dstRow + x) = 0;
+                            }
+                            else
+                            {
+                                int row = a << 8;
+                                dstRow[x] = lut[row + srcRow[x]];
+                                dstRow[x + 1] = lut[row + srcRow[x + 1]];
+                                dstRow[x + 2] = lut[row + srcRow[x + 2]];
+                                dstRow[x + 3] = a;
+                            }
+                        }
+                    }
+                }
+                else if (srcStride == dstStride)
+                {
+                    Buffer.MemoryCopy(srcBase, dstBase, dstLen, dstLen);
+                }
+                else
+                {
+                    for (int y = 0; y < safeH; y++)
+                    {
+                        Buffer.MemoryCopy(srcBase + y * srcStride, dstBase + y * dstStride, dstStride, dstStride);
+                    }
                 }
             }
 
@@ -103,21 +167,31 @@ internal sealed class SenderSlot : IDisposable
             };
             _lastFrame = frame;
             _hasFrame = true;
-            _lastSendMs = Environment.TickCount64;
+            long now = Environment.TickCount64;
+            _lastSendMs = now;
             _rt.SendVideoAsync(Handle, ref frame);
             Interlocked.Increment(ref _framesSent);
+            _fpsWindowFrames++;
+            long elapsed = now - _fpsWindowStartMs;
+            if (elapsed >= 1000)
+            {
+                Volatile.Write(ref _actualFps, (_fpsWindowFrames * 1000.0) / elapsed);
+                _fpsWindowFrames = 0;
+                _fpsWindowStartMs = now;
+            }
         }
     }
 
-    // Re-sends the last frame on idle so late-joining NDI receivers (OBS/vMix/NDI Monitor) display instantly
+    // Re-sends the last frame only when idle so late-joining NDI receivers appear quickly
+    // without contending with live video frames.
     public void Heartbeat()
     {
         lock (_lock)
         {
             if (!_hasFrame) return;
-            long minMs = Math.Max(16, 1000L / Math.Max(1, Fps));
+            long idleThresholdMs = Math.Max(100, 1500L / Math.Max(1, Fps));
             long now = Environment.TickCount64;
-            if (now - _lastSendMs >= minMs)
+            if (now - _lastSendMs >= idleThresholdMs)
             {
                 _lastSendMs = now;
                 _rt.SendVideoAsync(Handle, ref _lastFrame);
@@ -137,10 +211,11 @@ internal sealed class SenderSlot : IDisposable
         lock (_lock)
         {
             if (Handle != IntPtr.Zero) _rt.SendDestroy(Handle);
-            if (_buffers[0] != IntPtr.Zero) Marshal.FreeHGlobal(_buffers[0]);
-            if (_buffers[1] != IntPtr.Zero) Marshal.FreeHGlobal(_buffers[1]);
-            _buffers[0] = IntPtr.Zero;
-            _buffers[1] = IntPtr.Zero;
+            for (int b = 0; b < _buffers.Length; b++)
+            {
+                if (_buffers[b] != IntPtr.Zero) Marshal.FreeHGlobal(_buffers[b]);
+                _buffers[b] = IntPtr.Zero;
+            }
             _hasFrame = false;
         }
     }
@@ -400,7 +475,7 @@ internal static class Program
         var pipeTask = Task.Run(() => RunPipeServer(pipeName, pipeReady, ct));
         pipeReady.Wait(TimeSpan.FromSeconds(2));
 
-        Emit(new { type = "ready", version = _rt.VersionLabel, dll = _rt.LoadedPath });
+        Emit(new { type = "ready", version = _rt.VersionLabel, dll = _rt.LoadedPath, fastBgra = true });
 
         var pollTask = Task.Run(() => PollSourcesAndTally(ct));
         var heartbeatTask = Task.Run(() => RunSenderHeartbeats(ct));
@@ -499,7 +574,7 @@ internal static class Program
             try
             {
                 foreach (var kv in Senders) kv.Value.Heartbeat();
-                await Task.Delay(33, ct);
+                await Task.Delay(50, ct);
             }
             catch (OperationCanceledException)
             {
@@ -553,7 +628,8 @@ internal static class Program
                         displayId = kv.Key,
                         onProgram = t.OnProgram,
                         onPreview = t.OnPreview,
-                        framesSent = kv.Value.FramesSent
+                        framesSent = kv.Value.FramesSent,
+                        actualFps = kv.Value.ActualFps
                     });
                 }
                 await Task.Delay(2000, ct);
@@ -569,13 +645,14 @@ internal static class Program
     private static NamedPipeServerStream CreatePipeServer(string pipeName)
     {
         // PipeDirection.InOut prevents Node.js net.createConnection from receiving instant server->client EOF/close!
+        // Size input buffer to hold a full 1440p BGRA frame cleanly without unnecessary split buffering.
         return new NamedPipeServerStream(
             pipeName,
             PipeDirection.InOut,
             1,
             PipeTransmissionMode.Byte,
             PipeOptions.Asynchronous,
-            1920 * 1080 * 4,
+            2560 * 1440 * 4,
             1024);
     }
 
@@ -601,7 +678,9 @@ internal static class Program
                 {
                     if (!await ReadExactAsync(pipe, header, 16, ct)) break;
                     int dispId = header[0];
-                    bool alpha = (header[1] & 1) != 0;
+                    byte flags = header[1];
+                    bool alpha = (flags & 1) != 0;
+                    bool premultiplied = (flags & 2) != 0;
                     int fpsN = BitConverter.ToUInt16(header, 2);
                     int w = BitConverter.ToUInt16(header, 4);
                     int h = BitConverter.ToUInt16(header, 6);
@@ -612,7 +691,7 @@ internal static class Program
                     if (!await ReadExactAsync(pipe, frameBuf, byteLen, ct)) break;
                     if (Senders.TryGetValue(dispId, out var slot))
                     {
-                        slot.SendBgra(w, h, Math.Max(1, fpsN), Math.Max(1, fpsD), alpha, frameBuf, byteLen);
+                        slot.SendBgra(w, h, Math.Max(1, fpsN), Math.Max(1, fpsD), alpha, premultiplied, frameBuf, byteLen);
                     }
                 }
             }

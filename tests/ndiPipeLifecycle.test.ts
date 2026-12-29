@@ -94,4 +94,25 @@ describe('NdiManager pipe lifecycle', () => {
     expect(sock2.writes).toHaveLength(2)
     expect(ndi.getStatus().framesSent).toBe(1)
   })
+
+  it('sets opaque BGRX flags (0) and offloads premultiplied alpha (3) when fastBgra bridge is active', () => {
+    const ndi = new NdiManager()
+    const sock = new FakeSocket()
+    ndi.attachPipeSocketForTest(sock as unknown as net.Socket)
+    sock.emit('connect')
+
+    // Opaque video frame: flags === 0, pixel buffer untouched
+    const opaque = Buffer.from([10, 20, 30, 128, 10, 20, 30, 128, 10, 20, 30, 128, 10, 20, 30, 128])
+    ndi.sendFrame(1, 2, 2, 30, opaque, false)
+    expect(sock.writes[0].readUInt8(1)).toBe(0)
+    expect(opaque[0]).toBe(10)
+
+    // Alpha frame with fastBgra bridge: flags === 3 (hasAlpha | premultiplied), JS skips unpremultiply loop
+    sock.writes = []
+    ndi.setFastBgraForTest(true)
+    const premul = Buffer.from([10, 20, 30, 128, 10, 20, 30, 128, 10, 20, 30, 128, 10, 20, 30, 128])
+    ndi.sendFrame(1, 2, 2, 30, premul, true)
+    expect(sock.writes[0].readUInt8(1)).toBe(3)
+    expect(premul[0]).toBe(10) // Not mutated on Node main thread!
+  })
 })

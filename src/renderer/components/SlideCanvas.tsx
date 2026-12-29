@@ -498,9 +498,10 @@ export function SlideCanvas({ slide, editableLayout, onChangeBoxes, ndiFrameData
     void el.play().catch(() => {})
   }, [th.bgVidSpeed, th.bgVidStart, th.bgVidEnd, th.bgVidPaused, vidSrc])
 
-  // High-precision bounded loop guard (catches endTime accurately even at 3x speed or short clips)
+  // Only run the 60fps trim loop when an explicit start/end trim is configured; untrimmed videos use native <video loop>
+  const hasVideoTrim = (th.bgVidStart ?? 0) > 0 || (th.bgVidEnd ?? 0) > 0
   useEffect(() => {
-    if (th.background !== 'Video' || !vidSrc || th.bgVidPaused) return
+    if (th.background !== 'Video' || !vidSrc || th.bgVidPaused || !hasVideoTrim) return
     let raf = 0
     const tick = () => {
       const el = videoRef.current
@@ -517,7 +518,7 @@ export function SlideCanvas({ slide, editableLayout, onChangeBoxes, ndiFrameData
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [th.background, vidSrc, th.bgVidStart, th.bgVidEnd, th.bgVidPaused])
+  }, [th.background, vidSrc, th.bgVidStart, th.bgVidEnd, th.bgVidPaused, hasVideoTrim])
 
   useLayoutEffect(() => {
     if (!scaleToFit) {
@@ -691,6 +692,7 @@ export function SlideCanvas({ slide, editableLayout, onChangeBoxes, ndiFrameData
               ref={videoRef}
               src={vidSrc}
               autoPlay={!th.bgVidPaused}
+              loop={!hasVideoTrim}
               muted
               playsInline
               onLoadedMetadata={(e) => {

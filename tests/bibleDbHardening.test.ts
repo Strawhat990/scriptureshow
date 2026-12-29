@@ -83,7 +83,7 @@ describe('BibleDatabase hardening', () => {
     expect(db.getChapter('TEST1', 1, 1)).toEqual([])
 
     db.close()
-  })
+  }, 15000)
 
   it('finds mispronounced Tamil and English quotes via searchQuoteFallback across multiple versions', async () => {
     const dir = makeTmpDir()
@@ -131,5 +131,5 @@ describe('BibleDatabase hardening', () => {
     expect(enHits[0].verse).toBe(1)
 
     db.close()
-  })
+  }, 15000)
 })

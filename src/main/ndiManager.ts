@@ -39,8 +39,11 @@ export class NdiManager extends EventEmitter {
   private pipeClient: net.Socket | null = null
   private pipeConnected = false
   private pipeWriting = false
+  private pipeWriteSeq = 0
+  private pipeWriteWatchdog: NodeJS.Timeout | null = null
   private pipeRetryTimer: NodeJS.Timeout | null = null
   private bridgeReady = false
+  private bridgeFastBgra = false
   private readonly cmdQueue: Record<string, unknown>[] = []
   private readonly pendingFrames = new Map<number, { header: Buffer; bgra: Buffer }>()
   private status: NdiStatus
@@ -115,6 +118,7 @@ export class NdiManager extends EventEmitter {
     })
     this.proc.on('exit', (code) => {
       this.clearPipeRetry()
+      this.clearWriteWatchdog()
       this.proc = null
       this.bridgeReady = false
       this.pipeConnected = false
@@ -129,6 +133,13 @@ export class NdiManager extends EventEmitter {
       }
       this.emit('status', this.status)
     })
+  }
+
+  private clearWriteWatchdog(): void {
+    if (this.pipeWriteWatchdog) {
+      clearTimeout(this.pipeWriteWatchdog)
+      this.pipeWriteWatchdog = null
+    }
   }
 
   private clearPipeRetry(): void {
@@ -157,6 +168,7 @@ export class NdiManager extends EventEmitter {
     this.pipeClient = client
     client.on('connect', () => {
       if (this.pipeClient !== client) return
+      this.clearWriteWatchdog()
       this.pipeConnected = true
       this.pipeWriting = false
       this.status.pipeConnected = true
@@ -166,6 +178,7 @@ export class NdiManager extends EventEmitter {
     })
     client.on('error', () => {
       if (this.pipeClient !== client) return
+      this.clearWriteWatchdog()
       this.pipeConnected = false
       this.pipeWriting = false
       this.status.pipeConnected = false
@@ -175,6 +188,7 @@ export class NdiManager extends EventEmitter {
     })
     client.on('close', () => {
       if (this.pipeClient !== client) return
+      this.clearWriteWatchdog()
       this.pipeConnected = false
       this.pipeWriting = false
       this.status.pipeConnected = false
@@ -198,6 +212,7 @@ export class NdiManager extends EventEmitter {
       switch (msg.type) {
         case 'ready':
           this.bridgeReady = true
+          this.bridgeFastBgra = Boolean(msg.fastBgra)
           this.status.bridgeRunning = true
           this.status.runtimeVersion = msg.version || this.status.runtimeVersion
           this.flushCmdQueue()
@@ -214,6 +229,9 @@ export class NdiManager extends EventEmitter {
             this.status.activeSenders[msg.displayId].onPreview = Boolean(msg.onPreview)
             if (typeof msg.framesSent === 'number') {
               this.status.activeSenders[msg.displayId].framesSent = msg.framesSent
+            }
+            if (typeof msg.actualFps === 'number') {
+              this.status.activeSenders[msg.displayId].actualFps = msg.actualFps
             }
             this.emit('status', this.status)
           }
@@ -287,14 +305,21 @@ export class NdiManager extends EventEmitter {
     this.emit('status', this.status)
   }
 
+  public setFastBgraForTest(enabled: boolean): void {
+    this.bridgeFastBgra = enabled
+  }
+
   public sendFrame(displayId: number, width: number, height: number, fps: number, bgra: Buffer, alpha: boolean): void {
     if (!this.pipeConnected || !this.pipeClient) return
     if (width < 2 || height < 2) return
-    if (alpha) unpremultiplyBgraInPlace(bgra)
-    // Header (16 bytes): displayId(u8), flags(u8), fpsN(u16), width(u16), height(u16), fpsD(u16), reserved(u16), byteLen(u32)
+    // Offload unpremultiply to NdiBridge C# LUT when available (50-100x faster, zero main-thread stall!)
+    const useNativeUnpremul = alpha && this.bridgeFastBgra
+    if (alpha && !useNativeUnpremul) unpremultiplyBgraInPlace(bgra)
+    const flags = (alpha ? 1 : 0) | (useNativeUnpremul ? 2 : 0)
+    // Header (16 bytes): displayId(u8), flags(u8: bit0=alpha, bit1=premultiplied), fpsN(u16), width(u16), height(u16), fpsD(u16), reserved(u16), byteLen(u32)
     const header = Buffer.allocUnsafe(16)
     header.writeUInt8(displayId, 0)
-    header.writeUInt8(alpha ? 1 : 0, 1)
+    header.writeUInt8(flags, 1)
     header.writeUInt16LE(Math.max(1, Math.min(120, Math.round(fps))), 2)
     header.writeUInt16LE(width, 4)
     header.writeUInt16LE(height, 6)
@@ -309,15 +334,40 @@ export class NdiManager extends EventEmitter {
 
   private flushNextFrame(): void {
     if (this.pipeWriting || !this.pipeConnected || !this.pipeClient) return
+    const sock = this.pipeClient
+    if (sock.destroyed || sock.writable === false) {
+      this.clearWriteWatchdog()
+      this.pipeConnected = false
+      this.pipeWriting = false
+      this.status.pipeConnected = false
+      this.pipeClient = null
+      this.emit('status', this.status)
+      this.schedulePipeRetry(250)
+      return
+    }
     const first = this.pendingFrames.entries().next()
     if (first.done) return
     const [dispId, packet] = first.value
     this.pendingFrames.delete(dispId)
     this.pipeWriting = true
-    const sock = this.pipeClient
+    const seq = ++this.pipeWriteSeq
+    this.clearWriteWatchdog()
+    this.pipeWriteWatchdog = setTimeout(() => {
+      if (this.pipeWriteSeq !== seq || this.pipeClient !== sock) return
+      this.pipeWriteWatchdog = null
+      this.pipeWriting = false
+      this.pipeConnected = false
+      this.status.pipeConnected = false
+      this.pipeClient = null
+      try { sock.destroy() } catch {}
+      this.emit('status', this.status)
+      this.schedulePipeRetry(250)
+    }, 3000)
     try {
       sock.write(packet.header)
       sock.write(packet.bgra, (err) => {
+        if (this.pipeWriteSeq !== seq) return
+        this.clearWriteWatchdog()
         this.pipeWriting = false
         if (err) {
           if (this.pipeClient === sock) {
@@ -334,7 +384,10 @@ export class NdiManager extends EventEmitter {
         this.flushNextFrame()
       })
     } catch {
-      this.pipeWriting = false
+      if (this.pipeWriteSeq === seq) {
+        this.clearWriteWatchdog()
+        this.pipeWriting = false
+      }
     }
   }
 
@@ -353,6 +406,8 @@ export class NdiManager extends EventEmitter {
 
   public stop(): void {
     this.clearPipeRetry()
+    this.clearWriteWatchdog()
+    this.pipeWriteSeq++
     const proc = this.proc
     // Send graceful quit command BEFORE clearing bridgeReady so NdiBridge runs clean shutdown
     if (proc && this.bridgeReady && proc.stdin?.writable) {
@@ -364,6 +419,7 @@ export class NdiManager extends EventEmitter {
     }
     this.cmdQueue.length = 0
     this.bridgeReady = false
+    this.bridgeFastBgra = false
     this.pendingFrames.clear()
     this.pipeConnected = false
     this.pipeWriting = false

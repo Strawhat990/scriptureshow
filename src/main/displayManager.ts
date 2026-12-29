@@ -448,8 +448,10 @@ export class DisplayManager {
         if (!dCfg.ndiEnabled) return
         const sz = img.getSize()
         if (sz.width >= 2 && sz.height >= 2) {
+          const theme = this.getThemeById(dCfg.themeId || this.store.config.activeThemeId)
+          const effectiveAlpha = dCfg.ndiAlpha && !isThemeBackgroundOpaque(theme)
           this.lastNdiPaintAt.set(cfg.id, performance.now())
-          this.ndi.sendFrame(cfg.id, sz.width, sz.height, dCfg.ndiFps, Buffer.from(img.toBitmap()), dCfg.ndiAlpha)
+          this.ndi.sendFrame(cfg.id, sz.width, sz.height, dCfg.ndiFps, img.toBitmap(), effectiveAlpha)
         }
       }).catch(() => {})
     }
@@ -621,6 +623,8 @@ export class DisplayManager {
       const off = this.offscreenWindows.get(cfg.id)
       if (needOffscreen) {
         if (!off || off.isDestroyed()) {
+          // Keep offscreen windows permanently transparent (matches v1.1.6 stability: no destroy/recreate churn on theme switch,
+          // no black startup/hidden frames; opaque Video/Picture/Animation themes still send BGRX via effectiveAlpha=false!)
           const w = this.createOutputWindow(cfg, { x: 0, y: 0, width: offW, height: offH }, true, true, false, false)
           w.webContents.setFrameRate(offFps)
           this.offscreenWindows.set(cfg.id, w)
@@ -686,7 +690,7 @@ export class DisplayManager {
       hasShadow: false,
       useContentSize: true,
       enableLargerThanScreen: true,
-      fullscreen: !offscreen && fullscreen && !transparent,
+      fullscreen: false,
       webPreferences: {
         preload: path.join(__dirname, '../preload/output.js'),
         contextIsolation: true,
@@ -744,14 +748,15 @@ export class DisplayManager {
         win.setContentSize(bounds.width, bounds.height)
         win.webContents.invalidate()
       } else {
-        if (fullscreen && !transparent) {
-          win.setFullScreen(true)
-        } else {
-          // Re-apply bounds once after load to fix Windows mixed-DPI snapping
-          win.setBounds(bounds)
-        }
+        // Apply bounds and show BEFORE entering fullscreen to avoid Windows DWM black-screen HWND bug on secondary/mixed-DPI displays
+        win.setBounds(bounds)
         if (onPrimary) win.show()
         else win.showInactive()
+        if (fullscreen && !transparent) {
+          win.setFullScreen(true)
+        }
+        win.setAlwaysOnTop(true, 'screen-saver')
+        win.webContents.invalidate()
       }
     })
     if (offscreen) {
@@ -759,16 +764,20 @@ export class DisplayManager {
       win.webContents.setFrameRate(initialFps)
       win.webContents.on('paint', (_ev, _dirty, image) => {
         const dCfg = this.store.config.displays[cfg.id - 1]
+        const theme = this.getThemeById(dCfg.themeId || this.store.config.activeThemeId)
         const now = performance.now()
         const sz = image.getSize()
         if (dCfg.ndiEnabled && sz.width > 0 && sz.height > 0) {
           const minInterval = 1000 / Math.max(10, Math.min(60, dCfg.ndiFps))
-          if (now - (this.lastNdiPaintAt.get(cfg.id) || 0) >= minInterval * 0.85) {
+          if (now - (this.lastNdiPaintAt.get(cfg.id) || 0) >= minInterval * 0.80) {
             this.lastNdiPaintAt.set(cfg.id, now)
-            this.ndi.sendFrame(cfg.id, sz.width, sz.height, dCfg.ndiFps, Buffer.from(image.toBitmap()), dCfg.ndiAlpha)
+            const effectiveAlpha = dCfg.ndiAlpha && !isThemeBackgroundOpaque(theme)
+            this.ndi.sendFrame(cfg.id, sz.width, sz.height, dCfg.ndiFps, image.toBitmap(), effectiveAlpha)
           }
         }
-        if (dCfg.dataEnabled && sz.width > 0 && sz.height > 0 && now - (this.lastDataPngAt.get(cfg.id) || 0) >= 1000) {
+        // Skip periodic 1 Hz sync image.toPNG() stalls while NDI is actively streaming Video/Animation
+        const isAnimatedNdi = dCfg.ndiEnabled && (theme.background === 'Video' || theme.background === 'Animation')
+        if (!isAnimatedNdi && dCfg.dataEnabled && sz.width > 0 && sz.height > 0 && now - (this.lastDataPngAt.get(cfg.id) || 0) >= 1000) {
           this.lastDataPngAt.set(cfg.id, now)
           try {
             writeDataPng(dCfg.dataFolder || this.store.dataOutputDir, cfg.id, image.toPNG())
@@ -956,5 +965,6 @@ export class DisplayManager {
     }
     this.displayWindows.clear()
     this.offscreenWindows.clear()
+    this.displayOpacityCache.clear()
   }
 }
