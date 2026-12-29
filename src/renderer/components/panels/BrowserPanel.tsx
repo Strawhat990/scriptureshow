@@ -1,13 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { ArrowLeft } from 'lucide-react'
-import type { AppConfig, LiveState, VerseRecord, VerseRef } from '@shared/types'
-import { BIBLE_BOOKS, formatRefLabel, getBookById } from '@shared/books'
+import type { AppConfig, BibleMeta, LiveState, VerseRecord, VerseRef } from '@shared/types'
+import { BIBLE_BOOKS, formatRefLabel, getBookById, getBookDisplayName, normalizeBibleLangCode } from '@shared/books'
 import { parseWordsOfChrist } from '@shared/textFormatter'
 
 export type BrowserMode = 'books' | 'chapters' | 'pick-verse' | 'verses'
 
 interface Props {
   config: AppConfig
+  bibles?: BibleMeta[]
   state: LiveState
   mode: BrowserMode
   onSetMode: (m: BrowserMode) => void
@@ -22,6 +23,7 @@ interface Props {
 
 export function BrowserPanel({
   config,
+  bibles,
   state,
   mode,
   onSetMode,
@@ -144,7 +146,9 @@ export function BrowserPanel({
     onSetMode('verses')
   }
 
-  const bookLabel = (b: typeof activeBook) => (config.language === 'ta' ? b.taName : b.enName)
+  const primaryBible = bibles?.find((b) => b.id === activeVers[0]) || bibles?.[0]
+  const primaryLang = normalizeBibleLangCode(primaryBible?.language, config.language)
+  const bookLabel = (b: typeof activeBook) => getBookDisplayName(b.id, primaryLang)
   const crumbBook = mode === 'verses' ? activeBook : draftBook
   const crumbChapter = mode === 'verses' ? ref.chapter : pickedChapter
 
@@ -193,7 +197,7 @@ export function BrowserPanel({
               type="button"
               className="bs-crumb-btn active"
               onClick={() => openPickVerseStep(ref.book, ref.chapter)}
-              title={`Current: ${formatRefLabel(ref.book, ref.chapter, ref.verse, ref.endVerse, config.language, activeVers[0])}`}
+              title={`Current: ${formatRefLabel(ref.book, ref.chapter, ref.verse, ref.endVerse, primaryLang, activeVers[0])}`}
             >
               v.{ref.verse}{ref.endVerse && ref.endVerse > ref.verse ? `–${ref.endVerse}` : ''}
             </button>

@@ -554,6 +554,7 @@ export function App(): React.JSX.Element {
                 <BsPanel title={t('panel.brw')} flex="3.1">
                   <BrowserPanel
                     config={config}
+                    bibles={bibles}
                     state={state}
                     mode={browserMode}
                     onSetMode={setBrowserMode}

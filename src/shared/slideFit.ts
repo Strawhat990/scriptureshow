@@ -134,6 +134,33 @@ export function computeJointFontSizes(
 }
 
 /**
+ * When a shorter secondary/extra translation still has unused vertical & horizontal slack
+ * after joint fitting (e.g. long 6-line Tamil + shorter 3-4 line English), gently scales
+ * secondary up (capped at maxBoostRatio * primary, default 1.10) as long as `fitsAll` holds.
+ */
+export function boostSecondaryIntoSlack(
+  baseSizes: number[],
+  maxCap: number,
+  fitsAll: (sizes: number[]) => boolean,
+  maxBoostRatio = 1.1
+): number[] {
+  if (baseSizes.length < 2) return baseSizes
+  const out = [...baseSizes]
+  const cap = Math.max(out[0], Math.min(maxCap, Math.floor(out[0] * maxBoostRatio)))
+  for (let i = 1; i < out.length; i++) {
+    const start = out[i]
+    if (start >= cap) continue
+    const boosted = binarySearchFontSize(start, cap, (sz) => {
+      const cand = [...out]
+      cand[i] = sz
+      return fitsAll(cand)
+    })
+    out[i] = boosted
+  }
+  return out
+}
+
+/**
  * Returns inline bracketed version prefix like "[TA] " or "[KJV] " when enabled.
  */
 export function formatTagPrefix(label: string | undefined, showVersionTag: boolean): string {

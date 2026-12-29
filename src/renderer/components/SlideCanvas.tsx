@@ -4,6 +4,7 @@ import { argbToCss, computeThemeBoxes } from '@shared/defaults'
 import { computeCanvasScale } from '@shared/displayUtils'
 import {
   binarySearchFontSize,
+  boostSecondaryIntoSlack,
   computeJointFontSizes,
   formatTagPrefix
 } from '@shared/slideFit'
@@ -46,7 +47,7 @@ export function textStyleCss(st: TextStyle, scale = 1, lineHeight = 1.3): React.
     lineHeight,
     whiteSpace: 'pre-wrap',
     wordBreak: 'break-word',
-    textWrap: 'balance'
+    textWrap: 'pretty'
   }
 }
 
@@ -277,6 +278,7 @@ function VerseStackAutoFit({
   const zoneRef = useRef<HTMLDivElement | null>(null)
   const innerRefs = useRef<Array<HTMLDivElement | null>>([])
   const [sizes, setSizes] = useState<number[]>([])
+  const [measuredGapPx, setMeasuredGapPx] = useState(0)
   const [zoneVersion, setZoneVersion] = useState(0)
 
   const gapPct = useMemo(() => {
@@ -340,31 +342,35 @@ function VerseStackAutoFit({
     const minSecondary = Math.round((isCompactLowerThird ? 14 : 18) * resScale)
     const gapPx = lines.length > 1 ? Math.round((gapPct / 100) * zone.clientHeight) : 0
     const safeW = Math.max(1, zone.clientWidth) + 1
-    const safeH = Math.max(1, zone.clientHeight)
+    const safeH = Math.max(1, zone.clientHeight - Math.round(6 * resScale))
 
     const els = lines.map((_, i) => innerRefs.current[i]).filter((el): el is HTMLDivElement => Boolean(el))
     if (els.length !== lines.length) return
 
-    const nextSizes = computeJointFontSizes(
+    const fitsAll = (candSizes: number[]) => {
+      let totalH = gapPx * (lines.length - 1)
+      for (let i = 0; i < els.length; i++) {
+        const el = els[i]
+        el.style.fontSize = `${candSizes[i]}px`
+        totalH += el.scrollHeight
+        if (el.scrollWidth > safeW) return false
+      }
+      return totalH <= safeH
+    }
+
+    const baseSizes = computeJointFontSizes(
       lines.length,
       minPrimary,
       minSecondary,
       maxCap,
       secondaryScalePct,
-      (candSizes) => {
-        let totalH = gapPx * (lines.length - 1)
-        for (let i = 0; i < els.length; i++) {
-          const el = els[i]
-          el.style.fontSize = `${candSizes[i]}px`
-          totalH += el.scrollHeight
-          if (el.scrollWidth > safeW) return false
-        }
-        return totalH <= safeH
-      }
+      fitsAll
     )
+    const nextSizes = boostSecondaryIntoSlack(baseSizes, maxCap, fitsAll, 1.1)
     for (let i = 0; i < els.length; i++) {
       els[i].style.fontSize = `${nextSizes[i]}px`
     }
+    setMeasuredGapPx(gapPx)
     setSizes(nextSizes)
   }, [
     sigKey,
@@ -389,7 +395,6 @@ function VerseStackAutoFit({
 
   const justify = style.alignV === 'Top' ? 'flex-start' : style.alignV === 'Bottom' ? 'flex-end' : 'center'
   const align = style.alignH === 'Left' ? 'flex-start' : style.alignH === 'Right' ? 'flex-end' : 'center'
-  const gapPx = lines.length > 1 && zoneRef.current ? Math.round((gapPct / 100) * zoneRef.current.clientHeight) : 0
 
   return (
     <div
@@ -405,7 +410,7 @@ function VerseStackAutoFit({
         flexDirection: 'column',
         justifyContent: justify,
         alignItems: align,
-        gap: `${gapPx}px`
+        gap: `${measuredGapPx}px`
       }}
     >
       {lines.map((l, i) => {
@@ -426,7 +431,7 @@ function VerseStackAutoFit({
               maxWidth: '100%',
               flexShrink: 0,
               boxSizing: 'border-box',
-              padding: '0.04em 0.02em 0.08em',
+              padding: '0.06em 0 0.1em',
               hyphens: endHyphen ? 'none' : 'manual'
             }}
           >

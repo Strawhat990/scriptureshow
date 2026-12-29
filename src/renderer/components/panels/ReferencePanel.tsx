@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react'
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpDown, Download, Info } from 'lucide-react'
 import type { AppConfig, BibleMeta, VerseRef } from '@shared/types'
-import { BIBLE_BOOKS, formatRefLabel, getBookById } from '@shared/books'
+import { BIBLE_BOOKS, formatRefLabel, getBookById, getBookDisplayName, normalizeBibleLangCode } from '@shared/books'
 import { parseScriptureReference } from '@shared/refParser'
 
 interface Props {
@@ -31,16 +31,18 @@ export function ReferencePanel({
   const chCount = book.chapterCounts.length
   const vCount = book.chapterCounts[previewRef.chapter - 1] || 1
   const primaryVer = config.activeVersions[0] || bibles[0]?.id || 'KJV'
+  const selectedBible = bibles.find((b) => b.id === primaryVer) || bibles[0]
+  const primaryLang = normalizeBibleLangCode(selectedBible?.language, config.language)
 
   const sortedBooks = useMemo(() => {
     const arr = [...BIBLE_BOOKS]
     if (config.brwAbcBooks) {
       arr.sort((a, b) =>
-        config.language === 'ta' ? a.taName.localeCompare(b.taName) : a.enName.localeCompare(b.enName)
+        getBookDisplayName(a.id, primaryLang).localeCompare(getBookDisplayName(b.id, primaryLang), primaryLang)
       )
     }
     return arr
-  }, [config.brwAbcBooks, config.language])
+  }, [config.brwAbcBooks, primaryLang])
 
   const toggleVersion = (id: string) => {
     const cur = config.activeVersions
@@ -69,8 +71,6 @@ export function ReferencePanel({
       setQuickRef('')
     }
   }
-
-  const selectedBible = bibles.find((b) => b.id === primaryVer) || bibles[0]
 
   return (
     <div className="col" style={{ height: '100%', gap: 4 }}>
@@ -186,7 +186,7 @@ export function ReferencePanel({
                 onClick={() => onPreview({ book: b.id, chapter: 1, verse: 1 })}
               >
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {config.language === 'ta' ? b.taName : b.enName}
+                  {getBookDisplayName(b.id, primaryLang)}
                 </span>
               </div>
             )
@@ -252,7 +252,7 @@ export function ReferencePanel({
       </div>
 
       <div className="muted" style={{ fontSize: 10, paddingTop: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-        {formatRefLabel(previewRef.book, previewRef.chapter, previewRef.verse, previewRef.endVerse, config.language, primaryVer)}
+        {formatRefLabel(previewRef.book, previewRef.chapter, previewRef.verse, previewRef.endVerse, primaryLang, primaryVer)}
       </div>
 
       {infoBible && (

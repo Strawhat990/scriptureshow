@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { arbitrateTranscripts, parseScriptureReference } from '../src/shared/refParser'
-import { BIBLE_BOOKS } from '../src/shared/books'
+import { BIBLE_BOOKS, getBookDisplayName, normalizeBibleLangCode } from '../src/shared/books'
 
 describe('BIBLE_BOOKS metadata', () => {
   it('contains all 66 canonical books with Tamil & English names', () => {
@@ -120,6 +120,18 @@ describe('Tamil mispronunciation, colloquial numbers, suffix stripping & slot fu
   it('supports custom mispronunciation aliases map', () => {
     const aliases = { 'என்கோல்புத்தகம்': 19 }
     expect(parseScriptureReference('என்கோல்புத்தகம் 23 1', { customAliases: aliases })!.ref).toEqual({ book: 19, chapter: 23, verse: 1 })
+  })
+
+  it('resolves primary Bible language codes and displays localized book names', () => {
+    expect(normalizeBibleLangCode('Tamil')).toBe('ta')
+    expect(normalizeBibleLangCode('ta')).toBe('ta')
+    expect(normalizeBibleLangCode('Hindi')).toBe('hi')
+    expect(normalizeBibleLangCode('English')).toBe('en')
+    expect(normalizeBibleLangCode('', 'ta')).toBe('ta')
+    expect(getBookDisplayName(1, 'Tamil')).toBe('ஆதியாகமம்')
+    expect(getBookDisplayName(42, 'ta')).toBe('லூக்கா')
+    expect(getBookDisplayName(1, 'Hindi')).toBe('उत्पत्ति')
+    expect(getBookDisplayName(42, 'English')).toBe('Luke')
   })
 
   it('fuses book from Tamil engine with chapter/verse digits from English engine', () => {

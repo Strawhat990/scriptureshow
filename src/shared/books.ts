@@ -207,12 +207,23 @@ export function getBookById(id: number): BookInfo | undefined {
   return BIBLE_BOOKS.find((b) => b.id === id)
 }
 
+export function normalizeBibleLangCode(language?: string, fallback = 'en'): 'en' | 'ta' | 'hi' {
+  const s = (language || '').trim().toLowerCase()
+  if (s.startsWith('ta') || s.includes('tamil')) return 'ta'
+  if (s.startsWith('hi') || s.includes('hindi')) return 'hi'
+  if (s.startsWith('en') || s.includes('english')) return 'en'
+  const fb = fallback.toLowerCase()
+  if (fb.startsWith('ta') || fb.includes('tamil')) return 'ta'
+  if (fb.startsWith('hi') || fb.includes('hindi')) return 'hi'
+  return 'en'
+}
+
 export function getBookDisplayName(id: number, language: string): string {
   const b = getBookById(id)
   if (!b) return `Book ${id}`
-  const lang = (language || '').toLowerCase()
-  if (lang.startsWith('ta')) return b.taName
-  if (lang.startsWith('hi')) return b.hiName || HINDI_BOOK_NAMES[b.id] || b.enName
+  const code = normalizeBibleLangCode(language)
+  if (code === 'ta') return b.taName
+  if (code === 'hi') return b.hiName || HINDI_BOOK_NAMES[b.id] || b.enName
   return b.enName
 }
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   binarySearchFontSize,
+  boostSecondaryIntoSlack,
   computeBalancedSecondaryCap,
   computeJointFontSizes,
   computeSafeInnerLayout,
@@ -70,5 +71,26 @@ describe('slideFit', () => {
 
     const tri = computeJointFontSizes(3, 20, 18, 180, 90, (sz) => sz[0] <= 70)
     expect(tri).toEqual([70, 63, 63])
+  })
+
+  it('boosts secondary into unused slack up to maxBoostRatio without exceeding bounds', () => {
+    // Primary fixed at 64, secondary starts at 60, total height fits secondary up to 70 (= floor(64 * 1.1))
+    const boosted = boostSecondaryIntoSlack(
+      [64, 60],
+      180,
+      ([p, s]) => p * 1.14 * 6 + s * 1.14 * 3 + 30 <= 850,
+      1.1
+    )
+    expect(boosted[0]).toBe(64)
+    expect(boosted[1]).toBe(70)
+
+    // When tight, secondary stays unchanged
+    const tight = boostSecondaryIntoSlack(
+      [64, 60],
+      180,
+      ([p, s]) => p === 64 && s <= 60,
+      1.1
+    )
+    expect(tight).toEqual([64, 60])
   })
 })

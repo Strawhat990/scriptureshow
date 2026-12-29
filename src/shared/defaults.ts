@@ -474,19 +474,20 @@ export function createDefaultConfig(dataOutputDir = ''): AppConfig {
 export function computeThemeBoxes(theme: ThemeConfig): { refBox: { left: number; top: number; width: number; height: number }; verseBox: { left: number; top: number; width: number; height: number } } {
   if (!theme.symmetricalLayout) return { refBox: theme.refBox, verseBox: theme.verseBox }
   const m = theme.layMargin
-  const innerH = Math.max(10, 100 - m * 2)
+  const marginY = Math.max(2.2, m)
+  const innerH = Math.max(10, 100 - marginY * 2)
   const refH = Math.max(5, Math.min(40, (innerH * theme.layProp) / 100))
-  const gap = 1
+  const gap = 1.8
   const verseH = Math.max(10, innerH - refH - gap)
   if (theme.symRefUp) {
     return {
-      refBox: { left: m, top: m, width: 100 - m * 2, height: refH },
-      verseBox: { left: m, top: m + refH + gap, width: 100 - m * 2, height: verseH }
+      refBox: { left: m, top: marginY, width: 100 - m * 2, height: refH },
+      verseBox: { left: m, top: marginY + refH + gap, width: 100 - m * 2, height: verseH }
     }
   }
   return {
-    verseBox: { left: m, top: m, width: 100 - m * 2, height: verseH },
-    refBox: { left: m, top: m + verseH + gap, width: 100 - m * 2, height: refH }
+    verseBox: { left: m, top: marginY, width: 100 - m * 2, height: verseH },
+    refBox: { left: m, top: marginY + verseH + gap, width: 100 - m * 2, height: refH }
   }
 }
 
