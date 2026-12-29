@@ -68,6 +68,38 @@ function getFreeDiskGb(targetDir: string): number {
   }
 }
 
+function dirContainsWeights(dirPath: string): boolean {
+  try {
+    const entries = fs.readdirSync(dirPath, { withFileTypes: true })
+    for (const e of entries) {
+      const full = path.join(dirPath, e.name)
+      if (e.isFile() && /\.(safetensors|bin|nemo|pt|pth|onnx)$/i.test(e.name)) {
+        const st = fs.statSync(full)
+        if (st.size > 1024 * 1024) return true
+      }
+    }
+  } catch {}
+  return false
+}
+
+function getDirSizeMb(dirPath: string): number {
+  let bytes = 0
+  try {
+    const stack = [dirPath]
+    while (stack.length) {
+      const cur = stack.pop()!
+      for (const e of fs.readdirSync(cur, { withFileTypes: true })) {
+        const full = path.join(cur, e.name)
+        try {
+          if (e.isDirectory()) stack.push(full)
+          else if (e.isFile()) bytes += fs.statSync(full).size
+        } catch {}
+      }
+    }
+  } catch {}
+  return Math.round(bytes / (1024 * 1024))
+}
+
 export function checkSystemReadiness(): SystemReadiness {
   const rt = detectNdiRuntime()
   const bridgePath = [
@@ -80,11 +112,18 @@ export function checkSystemReadiness(): SystemReadiness {
   const pyExe = findVoicePythonExe()
   const modelsDir = getVoiceModelsDir()
   let installed: string[] = []
+  let duplicateCacheMb = 0
   try {
     if (fs.existsSync(modelsDir)) {
-      installed = fs.readdirSync(modelsDir, { withFileTypes: true })
-        .filter((d) => d.isDirectory() && !d.name.startsWith('.'))
+      const entries = fs.readdirSync(modelsDir, { withFileTypes: true })
+      installed = entries
+        .filter((d) => d.isDirectory() && !d.name.startsWith('.') && d.name !== 'blobs' && !d.name.startsWith('models--'))
+        .filter((d) => dirContainsWeights(path.join(modelsDir, d.name)))
         .map((d) => d.name)
+      const blobsDir = path.join(modelsDir, 'blobs')
+      if (installed.length > 0 && fs.existsSync(blobsDir)) {
+        duplicateCacheMb = getDirSizeMb(blobsDir)
+      }
     }
   } catch {}
 
@@ -94,7 +133,7 @@ export function checkSystemReadiness(): SystemReadiness {
     ndiBridge: { ok: Boolean(bridgePath), path: bridgePath },
     ffmpeg: { ok: ff.bundled || Boolean(process.env.PATH?.length), path: ff.bundled ? ff.path : null, bundled: ff.bundled },
     voiceVenv: { ok: Boolean(pyExe), pythonPath: pyExe },
-    voiceModels: { ok: installed.length > 0, dir: modelsDir, installed },
+    voiceModels: { ok: installed.length > 0, dir: modelsDir, installed, ...(duplicateCacheMb > 0 ? { duplicateCacheMb } : {}) },
     freeDiskGb: getFreeDiskGb(localRoot)
   }
 }

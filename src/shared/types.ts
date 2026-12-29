@@ -358,6 +358,7 @@ export type PanelId =
 
 export type VoiceEngineProfile =
   | 'auto'
+  | 'rtx5080-best'
   | 'ultra-rtx5080'
   | 'fast-dual'
   | 'dev-4gb'
@@ -368,6 +369,11 @@ export type VoiceEngineProfile =
 
 export type VoiceLanguageMode = 'auto' | 'ta' | 'en'
 export type VoiceTriggerMode = 'instant' | 'preview' | 'ptt'
+
+export interface CustomBookAlias {
+  phrase: string
+  bookId: number // 1..66
+}
 
 export interface VoiceConfig {
   enabled: boolean
@@ -382,10 +388,13 @@ export interface VoiceConfig {
   ndiAudioSource: string
   enableQuoteFallback: boolean
   enableConsensusVoter: boolean
+  enableRescueSlm?: boolean
+  rawMicAudio?: boolean
   autoStartWorker: boolean
   globalHotkey?: boolean
   pauseOnManualClick?: boolean
   customKeyterms: string[]
+  customAliases?: CustomBookAlias[]
 }
 
 export interface NdiMonConfig {
@@ -511,11 +520,14 @@ export interface VoiceStatus {
   computeCap: string
   vramTotalMb: number
   vramUsedMb: number
+  vramPct?: number
+  gpuUtilPct?: number
+  gpuThrottled?: boolean
   activeProfile: string
   loadedEngines: string[]
   lastTranscriptEn: string
   lastTranscriptTa: string
-  lastMatch: ParsedReference | null
+  lastMatch: (ParsedReference & { engine?: string }) | null
   quoteCandidates: SearchResult[]
   vadMs: number
   asrMs: number
@@ -610,6 +622,6 @@ export interface SystemReadiness {
   ndiBridge: { ok: boolean; path: string | null }
   ffmpeg: { ok: boolean; path: string | null; bundled: boolean }
   voiceVenv: { ok: boolean; pythonPath: string | null }
-  voiceModels: { ok: boolean; dir: string; installed: string[] }
+  voiceModels: { ok: boolean; dir: string; installed: string[]; duplicateCacheMb?: number }
   freeDiskGb: number
 }

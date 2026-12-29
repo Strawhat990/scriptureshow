@@ -80,3 +80,55 @@ describe('parseScriptureReference — English, typos, spoken numbers, Tamil & Ta
     expect(win!.confidence).toBeGreaterThan(0.95)
   })
 })
+
+describe('Tamil mispronunciation, colloquial numbers, suffix stripping & slot fusion', () => {
+  it('parses mispronounced & phonetic Tamil book names', () => {
+    expect(parseScriptureReference('மத்தேஉ 5:11')!.ref).toEqual({ book: 40, chapter: 5, verse: 11 })
+    expect(parseScriptureReference('யோவன் 3 16')!.ref).toEqual({ book: 43, chapter: 3, verse: 16 })
+    expect(parseScriptureReference('பிலிபியர் 4:13')!.ref).toEqual({ book: 50, chapter: 4, verse: 13 })
+    expect(parseScriptureReference('எபிரியர் 11:1')!.ref).toEqual({ book: 58, chapter: 11, verse: 1 })
+    expect(parseScriptureReference('கொலோசியர் 3:23')!.ref).toEqual({ book: 51, chapter: 3, verse: 23 })
+    expect(parseScriptureReference('2 தெசலோனியர் 2 4')!.ref).toEqual({ book: 53, chapter: 2, verse: 4 })
+  })
+
+  it('parses Tamil case suffixes attached to book names', () => {
+    expect(parseScriptureReference('மத்தேயுவில் 5:11')!.ref).toEqual({ book: 40, chapter: 5, verse: 11 })
+    expect(parseScriptureReference('சங்கீதத்திலே 23:1')!.ref).toEqual({ book: 19, chapter: 23, verse: 1 })
+    expect(parseScriptureReference('ரோமரிலே 8:28')!.ref).toEqual({ book: 45, chapter: 8, verse: 28 })
+    expect(parseScriptureReference('யோவானை 3:16')!.ref).toEqual({ book: 43, chapter: 3, verse: 16 })
+  })
+
+  it('parses spoken colloquial Tamil -த்தி and நூத்தி numbers (1..176)', () => {
+    expect(parseScriptureReference('சங்கீதம் நூத்தி பத்தொன்பது நூத்தி அஞ்சு')!.ref).toEqual({ book: 19, chapter: 119, verse: 105 })
+    expect(parseScriptureReference('சங்கீதம் நூத்தி இருபத்தி ஒண்ணு 1')!.ref).toEqual({ book: 19, chapter: 121, verse: 1 })
+    expect(parseScriptureReference('ஏசாயா நாப்பத்தி ஒண்ணு பத்து')!.ref).toEqual({ book: 23, chapter: 41, verse: 10 })
+    expect(parseScriptureReference('ரெண்டாம் கொரிந்தியர் அஞ்சு பதினேழு')!.ref).toEqual({ book: 47, chapter: 5, verse: 17 })
+  })
+
+  it('parses Tamil-script English book names & cues', () => {
+    expect(parseScriptureReference('மேத்யூ சாப்டர் 5 வெர்ஸ் 11')!.ref).toEqual({ book: 40, chapter: 5, verse: 11 })
+    expect(parseScriptureReference('ஜான் 3 16')!.ref).toEqual({ book: 43, chapter: 3, verse: 16 })
+    expect(parseScriptureReference('ரெவலேஷன் 21 4')!.ref).toEqual({ book: 66, chapter: 21, verse: 4 })
+    expect(parseScriptureReference('சாம்ஸ் இருபத்தி மூணு ஒண்ணு')!.ref).toEqual({ book: 19, chapter: 23, verse: 1 })
+  })
+
+  it('parses real live Tamil-ASR-Qwen3 Tamil-script English outputs', () => {
+    expect(parseScriptureReference('ஜான் த்ரீ வெர்ஸ் சிக்ஸ்டீன்')!.ref).toEqual({ book: 43, chapter: 3, verse: 16 })
+    expect(parseScriptureReference('டேர்ன் வித் மீ டு மேத்தியூ சாப்டர் ஃபைவ் வெர்ஸ் எலவன்')!.ref).toEqual({ book: 40, chapter: 5, verse: 11 })
+  })
+
+  it('supports custom mispronunciation aliases map', () => {
+    const aliases = { 'என்கோல்புத்தகம்': 19 }
+    expect(parseScriptureReference('என்கோல்புத்தகம் 23 1', { customAliases: aliases })!.ref).toEqual({ book: 19, chapter: 23, verse: 1 })
+  })
+
+  it('fuses book from Tamil engine with chapter/verse digits from English engine', () => {
+    const fused = arbitrateTranscripts([
+      { text: 'கொலோசெயர்', confidence: 0.92, engine: 'indic-transcribe' },
+      { text: 'chapter three verse twenty three', confidence: 0.9, engine: 'whisper-turbo' }
+    ])
+    expect(fused).not.toBeNull()
+    expect(fused!.engine).toBe('fused')
+    expect(fused!.ref).toEqual({ book: 51, chapter: 3, verse: 23 })
+  })
+})

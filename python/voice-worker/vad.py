@@ -5,13 +5,13 @@ import numpy as np
 
 
 class StreamingVad:
-    def __init__(self, sample_rate: int = 16000, threshold: float = 0.48, hangover_ms: int = 420, pre_roll_ms: int = 260):
+    def __init__(self, sample_rate: int = 16000, threshold: float = 0.48, hangover_ms: int = 520, pre_roll_ms: int = 260):
         self.sr = sample_rate
         self.threshold = threshold
         self.frame_samples = 512  # 32 ms @ 16 kHz (required by Silero VAD v5)
         self.hangover_frames = max(1, int((hangover_ms / 1000.0) * sample_rate / self.frame_samples))
         self.pre_roll_frames = max(1, int((pre_roll_ms / 1000.0) * sample_rate / self.frame_samples))
-        self.partial_every_frames = max(6, int(0.65 * sample_rate / self.frame_samples))
+        self.partial_every_frames = max(8, int(0.80 * sample_rate / self.frame_samples))
         self.min_partial_samples = int(0.85 * sample_rate)
         self.max_utterance_samples = int(8.0 * sample_rate)
 
@@ -84,6 +84,10 @@ class StreamingVad:
                             events.append((audio, True))
                         self.reset()
         return events
+
+    def set_partial_interval_s(self, seconds: float) -> None:
+        sec = max(0.5, min(2.0, float(seconds)))
+        self.partial_every_frames = max(8, int(sec * self.sr / self.frame_samples))
 
     def reset(self) -> None:
         self._in_speech = False

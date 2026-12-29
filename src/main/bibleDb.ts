@@ -5,6 +5,7 @@ import MiniSearch from 'minisearch'
 import { app } from 'electron'
 import type { BibleMeta, SearchOptions, SearchRange, SearchResponse, SearchResult, VerseDbEntry, VerseRecord } from '@shared/types'
 import { BIBLE_BOOKS } from '@shared/books'
+import { ENGLISH_QUOTE_STOPWORDS, hasTamilScript, TAMIL_QUOTE_STOPWORDS, tamilPhoneticSkeleton } from '@shared/tamilPhonetics'
 import { importBibleFromFile, type NormalizedBible } from './importers/bibleFormats'
 import { importLegacyBib, importLegacyVdb } from './importers/legacyJet'
 
@@ -418,6 +419,77 @@ export class BibleDatabase {
       }
     }
     return { results, totalCount: total, truncated: total > limit }
+  }
+
+  /**
+   * Mispronunciation-tolerant quote fallback across active + loaded Tamil/English versions.
+   * Uses weighted OR matching + Tamil phonetic token overlap so 1-2 mispronounced words still surface the verse.
+   */
+  public searchQuoteFallback(query: string, versions: string[], limit = 3): SearchResult[] {
+    const raw = query.trim()
+    if (!raw) return []
+    const isTa = hasTamilScript(raw)
+    const tokens = raw
+      .split(/[^\p{L}\p{M}\p{N}]+/u)
+      .map((t) => stripDiacritics(t))
+      .filter((t) => t.length >= (isTa ? 2 : 3))
+      .filter((t) => !(isTa ? TAMIL_QUOTE_STOPWORDS.has(t) : ENGLISH_QUOTE_STOPWORDS.has(t)))
+      .slice(0, 12)
+    if (tokens.length < 2) return []
+
+    const queryPhono = isTa
+      ? tokens.map((t) => tamilPhoneticSkeleton(t)).filter((s) => s.length >= 2)
+      : []
+
+    const uniqueVersions = [...new Set(versions.filter((v) => v && this.metas.has(v)))]
+    if (!uniqueVersions.length) return []
+
+    const scored = new Map<string, { score: number; result: SearchResult }>()
+    const cleanedQuery = tokens.join(' ')
+
+    for (let vi = 0; vi < uniqueVersions.length; vi++) {
+      const ver = uniqueVersions[vi]
+      const activeBoost = vi === 0 ? 0.5 : 0
+      const ms = this.getOrBuildSearcher(ver)
+      const hits = ms.search(cleanedQuery, {
+        prefix: true,
+        fuzzy: 0.25,
+        combineWith: 'OR'
+      }).slice(0, 15)
+
+      for (const h of hits) {
+        let score = h.score + activeBoost
+        if (queryPhono.length > 0) {
+          const verseText = String(h.text || '').replace(/<[^>]+>/g, '')
+          const versePhono = tamilPhoneticSkeleton(verseText)
+          let phonoHits = 0
+          for (const qp of queryPhono) {
+            if (versePhono.includes(qp)) phonoHits++
+          }
+          score += phonoHits * 2.5
+        }
+        const key = `${h.book}:${h.chapter}:${h.verse}`
+        const prev = scored.get(key)
+        if (!prev || score > prev.score) {
+          scored.set(key, {
+            score,
+            result: {
+              version: ver,
+              book: h.book as number,
+              chapter: h.chapter as number,
+              verse: h.verse as number,
+              text: String(h.text || ''),
+              matchedTerms: h.terms || tokens
+            }
+          })
+        }
+      }
+    }
+
+    return [...scored.values()]
+      .sort((a, b) => b.score - a.score)
+      .slice(0, limit)
+      .map((x) => x.result)
   }
 
   private exactScanSearch(opts: SearchOptions, limit: number): SearchResponse {

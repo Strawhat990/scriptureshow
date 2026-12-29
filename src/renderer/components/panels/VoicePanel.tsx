@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Mic, MicOff, Play, Settings, Square } from 'lucide-react'
 import type { AppConfig, LiveState, VerseRef, VoiceEngineProfile } from '@shared/types'
-import { formatRefLabel } from '@shared/books'
+import { BIBLE_BOOKS, formatRefLabel } from '@shared/books'
 import { subscribeMicLevel } from '../../lib/micLevelBus'
 
 interface Props {
@@ -66,6 +66,8 @@ export function VoicePanel({
 }: Props): React.JSX.Element {
   const [testTxt, setTestTxt] = useState('')
   const [newKeyterm, setNewKeyterm] = useState('')
+  const [newAliasPhrase, setNewAliasPhrase] = useState('')
+  const [newAliasBookId, setNewAliasBookId] = useState(40)
   const [micDevices, setMicDevices] = useState<Array<{ deviceId: string; label: string }>>([])
   const vuBarRef = useRef<HTMLDivElement | null>(null)
   const vs = state.voiceStatus
@@ -106,6 +108,14 @@ export function VoicePanel({
     if (!term) return
     onSaveConfig({ voice: { ...vc, customKeyterms: [...vc.customKeyterms, term] } })
     setNewKeyterm('')
+  }
+
+  const addCustomAlias = () => {
+    const phrase = newAliasPhrase.trim()
+    if (!phrase) return
+    const next = [...(vc.customAliases ?? []), { phrase, bookId: newAliasBookId }]
+    onSaveConfig({ voice: { ...vc, customAliases: next } })
+    setNewAliasPhrase('')
   }
 
   const workerColor =
@@ -170,6 +180,16 @@ export function VoicePanel({
         {(vs.gpuName || vs.loadedEngines.length > 0) && (
           <div className="muted" style={{ fontSize: 9.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={`${vs.gpuName || ''} ${vs.loadedEngines.join(' + ')}`.trim()}>
             {vs.gpuName ? `${vs.gpuName}${vs.vramTotalMb ? ` (${Math.round(vs.vramUsedMb)}/${Math.round(vs.vramTotalMb)}MB)` : ''}` : vs.loadedEngines.join(' + ')}
+          </div>
+        )}
+        {(vs.vramTotalMb > 0 || (vs.gpuUtilPct ?? 0) > 0) && (
+          <div className="row" style={{ justifyContent: 'space-between', fontSize: 9.2, gap: 4 }}>
+            <span style={{ color: (vs.vramPct ?? 0) >= 69 ? '#b91c1c' : (vs.vramPct ?? 0) >= 60 ? '#b45309' : '#15803d' }}>
+              VRAM {vs.vramPct ?? Math.round((vs.vramUsedMb / Math.max(1, vs.vramTotalMb)) * 100)}%
+            </span>
+            <span style={{ color: (vs.gpuUtilPct ?? 0) >= 68 ? '#b91c1c' : (vs.gpuUtilPct ?? 0) >= 60 ? '#b45309' : '#15803d' }}>
+              GPU {vs.gpuUtilPct ?? 0}%{vs.gpuThrottled ? ' · throttled' : ''}
+            </span>
           </div>
         )}
         {micError && <div style={{ color: '#b91c1c', wordBreak: 'break-word' }}>Mic: {micError}</div>}
@@ -239,7 +259,9 @@ export function VoicePanel({
             <b style={{ fontSize: 10, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {formatRefLabel(vs.lastMatch.ref.book, vs.lastMatch.ref.chapter, vs.lastMatch.ref.verse, vs.lastMatch.ref.endVerse, config.language)}
             </b>
-            <span className="muted" style={{ fontSize: 9.5, flexShrink: 0 }}>{Math.round(vs.lastMatch.confidence * 100)}%</span>
+            <span className="muted" style={{ fontSize: 9.5, flexShrink: 0 }}>
+              {vs.lastMatch.engine ? `${vs.lastMatch.engine} · ` : ''}{Math.round(vs.lastMatch.confidence * 100)}%
+            </span>
           </div>
           <div className="row" style={{ gap: 3 }}>
             <button className="ui-btn grow" style={{ padding: '1px 4px', fontSize: 10 }} onClick={() => onPreview(vs.lastMatch!.ref)}>Prev</button>
@@ -295,9 +317,10 @@ export function VoicePanel({
               <div className="field-grid">
                 <label>Engine Profile</label>
                 <select value={vc.profile} onChange={(e) => onSaveConfig({ voice: { ...vc, profile: e.target.value as VoiceEngineProfile } })}>
-                  <option value="auto">Auto-Detect GPU</option>
+                  <option value="auto">Auto-Detect GPU (best available &lt;=70% GPU)</option>
+                  <option value="rtx5080-best">Best RTX 5080 (&lt;=70% GPU: Indic-Transcribe + Qwen3 + Whisper + Rescue)</option>
                   <option value="ultra-rtx5080">Ultra RTX 5080 (Whisper-Turbo + Tamil-Qwen3 1.7B)</option>
-                  <option value="fast-dual">Fast Dual (Whisper-Turbo + IndicConformer 600M)</option>
+                  <option value="fast-dual">Fast Dual (Whisper-Turbo + Indic)</option>
                   <option value="dev-4gb">Dev 4GB (GTX 1650 Low VRAM)</option>
                   <option value="whisper-turbo">Whisper Large-v3-Turbo Only</option>
                   <option value="tamil-qwen3">Tamil-ASR-Qwen3 1.7B Only</option>
@@ -364,6 +387,8 @@ export function VoicePanel({
                 <label className="chk-label"><input type="checkbox" checked={vc.enableConsensusVoter} onChange={(e) => onSaveConfig({ voice: { ...vc, enableConsensusVoter: e.target.checked } })} /> Consensus voter</label>
                 <label className="chk-label"><input type="checkbox" checked={vc.enableQuoteFallback} onChange={(e) => onSaveConfig({ voice: { ...vc, enableQuoteFallback: e.target.checked } })} /> Quote fallback</label>
                 <label className="chk-label"><input type="checkbox" checked={vc.autoStartWorker} onChange={(e) => onSaveConfig({ voice: { ...vc, autoStartWorker: e.target.checked } })} /> Auto-start GPU</label>
+                <label className="chk-label"><input type="checkbox" checked={vc.enableRescueSlm !== false} onChange={(e) => onSaveConfig({ voice: { ...vc, enableRescueSlm: e.target.checked } })} /> SLM mispronunciation rescue</label>
+                <label className="chk-label"><input type="checkbox" checked={Boolean(vc.rawMicAudio)} onChange={(e) => onSaveConfig({ voice: { ...vc, rawMicAudio: e.target.checked } })} /> Raw mic/mixer audio</label>
               </div>
               <label className="chk-label">
                 <input
@@ -399,6 +424,45 @@ export function VoicePanel({
                       {k} ×
                     </span>
                   ))}
+                </div>
+              </div>
+
+              <div className="col" style={{ gap: 3, paddingTop: 4 }}>
+                <b style={{ fontSize: 10.5 }}>Mispronunciation Alias Map (Phrase → Book)</b>
+                <div className="row" style={{ gap: 3 }}>
+                  <input
+                    type="text"
+                    className="grow"
+                    placeholder="e.g. தெசலோனிய"
+                    value={newAliasPhrase}
+                    onChange={(e) => setNewAliasPhrase(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') addCustomAlias() }}
+                  />
+                  <select
+                    style={{ maxWidth: 130, fontSize: 10 }}
+                    value={newAliasBookId}
+                    onChange={(e) => setNewAliasBookId(Number(e.target.value))}
+                  >
+                    {BIBLE_BOOKS.map((b) => (
+                      <option key={b.id} value={b.id}>{b.enName}</option>
+                    ))}
+                  </select>
+                  <button className="ui-btn" onClick={addCustomAlias}>Add</button>
+                </div>
+                <div className="row wrap" style={{ gap: 3 }}>
+                  {(vc.customAliases ?? []).map((a, i) => {
+                    const bk = BIBLE_BOOKS.find((b) => b.id === a.bookId)
+                    return (
+                      <span
+                        key={i}
+                        className="ui-btn"
+                        style={{ padding: '1px 5px', fontSize: 10 }}
+                        onClick={() => onSaveConfig({ voice: { ...vc, customAliases: (vc.customAliases ?? []).filter((_, idx) => idx !== i) } })}
+                      >
+                        {a.phrase} → {bk?.enShort || a.bookId} ×
+                      </span>
+                    )
+                  })}
                 </div>
               </div>
             </div>

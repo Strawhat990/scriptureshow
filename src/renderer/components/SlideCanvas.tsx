@@ -4,8 +4,7 @@ import { argbToCss, computeThemeBoxes } from '@shared/defaults'
 import { computeCanvasScale } from '@shared/displayUtils'
 import {
   binarySearchFontSize,
-  computeBalancedSecondaryCap,
-  computeSafeInnerLayout,
+  computeJointFontSizes,
   formatTagPrefix
 } from '@shared/slideFit'
 import { parseWordsOfChrist } from '@shared/textFormatter'
@@ -46,7 +45,8 @@ export function textStyleCss(st: TextStyle, scale = 1, lineHeight = 1.3): React.
     paintOrder: 'stroke fill',
     lineHeight,
     whiteSpace: 'pre-wrap',
-    wordBreak: 'break-word'
+    wordBreak: 'break-word',
+    textWrap: 'balance'
   }
 }
 
@@ -275,15 +275,16 @@ function VerseStackAutoFit({
   endHyphen: boolean
 }): React.JSX.Element {
   const zoneRef = useRef<HTMLDivElement | null>(null)
-  const boxRefs = useRef<Array<HTMLDivElement | null>>([])
   const innerRefs = useRef<Array<HTMLDivElement | null>>([])
   const [sizes, setSizes] = useState<number[]>([])
   const [zoneVersion, setZoneVersion] = useState(0)
 
-  const layout = useMemo(
-    () => computeSafeInnerLayout(lines.length, dualGapPct, isCompactLowerThird),
-    [lines.length, dualGapPct, isCompactLowerThird]
-  )
+  const gapPct = useMemo(() => {
+    if (lines.length <= 1) return 0
+    return isCompactLowerThird
+      ? Math.max(0, Math.min(8, dualGapPct * 0.6))
+      : Math.max(0, Math.min(18, dualGapPct))
+  }, [lines.length, dualGapPct, isCompactLowerThird])
 
   const renderedContents = useMemo(
     () =>
@@ -326,38 +327,49 @@ function VerseStackAutoFit({
     }
   }, [])
 
-  // Two-pass deterministic binary-search balancer (before paint -> zero flicker)
+  // Joint-fit binary-search balancer: maximizes Primary & Secondary together inside the full verse zone
+  // with exact tight spacing (eliminates dead vertical bands between languages!)
   useLayoutEffect(() => {
-    if (!lines.length) {
-      setSizes([])
+    const zone = zoneRef.current
+    if (!lines.length || !zone || zone.clientWidth <= 0 || zone.clientHeight <= 0) {
+      if (!lines.length) setSizes([])
       return
     }
-    const maxCap = Math.max(24, Math.round((style.maxSize || 150) * resScale))
+    const maxCap = Math.max(24, Math.round((style.maxSize || 180) * resScale))
     const minPrimary = Math.round((isCompactLowerThird ? 16 : 20) * resScale)
     const minSecondary = Math.round((isCompactLowerThird ? 14 : 18) * resScale)
-    const nextSizes: number[] = []
-    let primaryFitted = maxCap
+    const gapPx = lines.length > 1 ? Math.round((gapPct / 100) * zone.clientHeight) : 0
+    const safeW = Math.max(1, zone.clientWidth) + 1
+    const safeH = Math.max(1, zone.clientHeight)
 
-    for (let i = 0; i < lines.length; i++) {
-      const box = boxRefs.current[i]
-      const inner = innerRefs.current[i]
-      if (!box || !inner || box.clientWidth <= 0 || box.clientHeight <= 0) {
-        nextSizes.push(i === 0 ? Math.min(maxCap, Math.round(72 * resScale)) : Math.min(maxCap, Math.round(58 * resScale)))
-        continue
+    const els = lines.map((_, i) => innerRefs.current[i]).filter((el): el is HTMLDivElement => Boolean(el))
+    if (els.length !== lines.length) return
+
+    const nextSizes = computeJointFontSizes(
+      lines.length,
+      minPrimary,
+      minSecondary,
+      maxCap,
+      secondaryScalePct,
+      (candSizes) => {
+        let totalH = gapPx * (lines.length - 1)
+        for (let i = 0; i < els.length; i++) {
+          const el = els[i]
+          el.style.fontSize = `${candSizes[i]}px`
+          totalH += el.scrollHeight
+          if (el.scrollWidth > safeW) return false
+        }
+        return totalH <= safeH
       }
-      if (i === 0) {
-        primaryFitted = fitDomBox(box, inner, minPrimary, maxCap)
-        nextSizes.push(primaryFitted)
-      } else {
-        const cap = computeBalancedSecondaryCap(primaryFitted, maxCap, secondaryScalePct, minSecondary)
-        nextSizes.push(fitDomBox(box, inner, minSecondary, cap))
-      }
+    )
+    for (let i = 0; i < els.length; i++) {
+      els[i].style.fontSize = `${nextSizes[i]}px`
     }
     setSizes(nextSizes)
   }, [
     sigKey,
     lines.length,
-    dualGapPct,
+    gapPct,
     secondaryScalePct,
     lineHeight,
     resScale,
@@ -375,55 +387,50 @@ function VerseStackAutoFit({
     zoneVersion
   ])
 
-  const justify = style.alignH === 'Left' ? 'flex-start' : style.alignH === 'Right' ? 'flex-end' : 'center'
-  const align = style.alignV === 'Top' ? 'flex-start' : style.alignV === 'Bottom' ? 'flex-end' : 'center'
+  const justify = style.alignV === 'Top' ? 'flex-start' : style.alignV === 'Bottom' ? 'flex-end' : 'center'
+  const align = style.alignH === 'Left' ? 'flex-start' : style.alignH === 'Right' ? 'flex-end' : 'center'
+  const gapPx = lines.length > 1 && zoneRef.current ? Math.round((gapPct / 100) * zoneRef.current.clientHeight) : 0
 
   return (
     <div
       ref={zoneRef}
       data-role="verse-zone"
-      data-gap-pct={layout.gapPct}
-      style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden' }}
+      data-gap-pct={gapPct}
+      style={{
+        position: 'relative',
+        width: '100%',
+        height: '100%',
+        overflow: 'hidden',
+        display: 'flex',
+        flexDirection: 'column',
+        justifyContent: justify,
+        alignItems: align,
+        gap: `${gapPx}px`
+      }}
     >
       {lines.map((l, i) => {
-        const slot = layout.slots[i]
-        if (!slot) return null
-        const fs = sizes[i] ?? (i === 0 ? Math.min(style.maxSize || 150, 72) : Math.min(style.maxSize || 150, 58))
+        const fs = sizes[i] ?? (i === 0 ? Math.min(style.maxSize || 180, 96) : Math.min(style.maxSize || 180, 88))
         const role = i === 0 ? 'primary' : i === 1 ? 'secondary' : `extra-${i + 1}`
         return (
           <div
             key={`${l.version}_${i}`}
-            ref={(el) => { boxRefs.current[i] = el }}
+            ref={(el) => { innerRefs.current[i] = el }}
             data-role="verse-block"
             data-slot={role}
             data-version={l.version}
             data-font-size={fs}
             style={{
-              position: 'absolute',
-              left: 0,
-              right: 0,
-              top: `${slot.topPct}%`,
-              height: `${slot.heightPct}%`,
-              display: 'flex',
-              justifyContent: justify,
-              alignItems: align,
-              overflow: 'hidden',
+              ...textStyleCss(style, resScale, lineHeight),
+              fontSize: `${fs}px`,
+              width: '100%',
+              maxWidth: '100%',
+              flexShrink: 0,
               boxSizing: 'border-box',
-              padding: '0.08em 0.06em 0.12em'
+              padding: '0.04em 0.02em 0.08em',
+              hyphens: endHyphen ? 'none' : 'manual'
             }}
           >
-            <div
-              ref={(el) => { innerRefs.current[i] = el }}
-              style={{
-                ...textStyleCss(style, resScale, lineHeight),
-                fontSize: `${fs}px`,
-                width: '100%',
-                maxWidth: '100%',
-                hyphens: endHyphen ? 'none' : 'manual'
-              }}
-            >
-              {renderedContents[i]?.node}
-            </div>
+            {renderedContents[i]?.node}
           </div>
         )
       })}
@@ -457,9 +464,9 @@ export function SlideCanvas({ slide, editableLayout, onChangeBoxes, ndiFrameData
   const picSrc = toMediaSrc(th.bgPicUrl, th.bgPicPath)
   const vidSrc = toMediaSrc(th.bgVidUrl, th.bgVidPath)
 
-  const lineHeight = slide.aspect.lineHeight || 1.3
-  const dualGapPct = typeof slide.aspect.dualGapPct === 'number' ? slide.aspect.dualGapPct : 7
-  const secondaryScalePct = typeof slide.aspect.secondaryScalePct === 'number' ? slide.aspect.secondaryScalePct : 88
+  const lineHeight = slide.aspect.lineHeight || 1.14
+  const dualGapPct = typeof slide.aspect.dualGapPct === 'number' ? slide.aspect.dualGapPct : 3.5
+  const secondaryScalePct = typeof slide.aspect.secondaryScalePct === 'number' ? slide.aspect.secondaryScalePct : 95
   const showVersionTag = slide.aspect.showVersionTag !== false && !slide.aspect.mergeRefVer
 
   useEffect(() => {
@@ -616,8 +623,8 @@ export function SlideCanvas({ slide, editableLayout, onChangeBoxes, ndiFrameData
     : editableLayout
       ? [{ version: 'PREVIEW', label: 'KJV', text: 'Scripture Text' }]
       : []
-  const refPlateStyle = plateCss(th.refBoxStyle, 16, 0, resScale)
-  const versePlateStyle = plateCss(th.verseBoxStyle, 16, 0, resScale)
+  const refPlateStyle = plateCss(th.refBoxStyle, 8, 0, resScale)
+  const versePlateStyle = plateCss(th.verseBoxStyle, 8, 0, resScale)
 
   return (
     <div

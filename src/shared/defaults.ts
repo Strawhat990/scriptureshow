@@ -46,7 +46,7 @@ export const DEFAULT_VERSE_STYLE: TextStyle = {
   fontWeight: 'Bold',
   fontStyle: 'Normal',
   fontStretch: 'Normal',
-  maxSize: 150,
+  maxSize: 180,
   color: '#FFFFFFFF',
   alignH: 'Center',
   alignV: 'Middle',
@@ -99,10 +99,10 @@ export const DEFAULT_THEMES: ThemeConfig[] = [
     effects: { ...DEFAULT_EFFECTS, vignette: 20 },
     symmetricalLayout: true,
     symRefUp: true,
-    layMargin: 4,
-    layProp: 13,
-    refBox: { left: 4, top: 4, width: 92, height: 12 },
-    verseBox: { left: 4, top: 18, width: 92, height: 78 },
+    layMargin: 1.5,
+    layProp: 9.5,
+    refBox: { left: 1.5, top: 1.5, width: 97, height: 9.5 },
+    verseBox: { left: 1.5, top: 12, width: 97, height: 86.5 },
     refStyle: { ...DEFAULT_REF_STYLE, color: '#FFFDE047' },
     verseStyle: { ...DEFAULT_VERSE_STYLE },
     wocStyle: { fontWeight: 'Bold', fontStyle: 'Italic', decoration: 'None', color: '#FFFFB4B4' }
@@ -128,10 +128,10 @@ export const DEFAULT_THEMES: ThemeConfig[] = [
     effects: { ...DEFAULT_EFFECTS },
     symmetricalLayout: true,
     symRefUp: true,
-    layMargin: 4,
-    layProp: 13,
-    refBox: { left: 4, top: 4, width: 92, height: 12 },
-    verseBox: { left: 4, top: 18, width: 92, height: 78 },
+    layMargin: 1.5,
+    layProp: 9.5,
+    refBox: { left: 1.5, top: 1.5, width: 97, height: 9.5 },
+    verseBox: { left: 1.5, top: 12, width: 97, height: 86.5 },
     refStyle: { ...DEFAULT_REF_STYLE, color: '#FFFDE047', decoration: 'Underline' },
     verseStyle: { ...DEFAULT_VERSE_STYLE, glowRadius: 5, glowColor: '#55FFFFFF' },
     wocStyle: { fontWeight: 'Bold', fontStyle: 'Italic', decoration: 'None', color: '#FFFF8A8A' }
@@ -204,10 +204,10 @@ export const DEFAULT_THEMES: ThemeConfig[] = [
     effects: { ...DEFAULT_EFFECTS },
     symmetricalLayout: true,
     symRefUp: true,
-    layMargin: 3,
-    layProp: 12,
-    refBox: { left: 3, top: 3, width: 94, height: 11 },
-    verseBox: { left: 3, top: 16, width: 94, height: 80 },
+    layMargin: 1.5,
+    layProp: 9.5,
+    refBox: { left: 1.5, top: 1.5, width: 97, height: 9.5 },
+    verseBox: { left: 1.5, top: 12, width: 97, height: 86.5 },
     refStyle: { ...DEFAULT_REF_STYLE, color: '#FFFDE047', outlineThick: 2.5, outlineColor: '#FF000000', shadowDepth: 4 },
     verseStyle: { ...DEFAULT_VERSE_STYLE, color: '#FFFFFFFF', outlineThick: 2.5, outlineColor: '#DD000000', shadowDepth: 5 },
     wocStyle: { fontWeight: 'Bold', fontStyle: 'Oblique', decoration: 'None', color: '#FFFF6B6B' }
@@ -233,10 +233,10 @@ export const DEFAULT_THEMES: ThemeConfig[] = [
     effects: { ...DEFAULT_EFFECTS, vignette: 35 },
     symmetricalLayout: true,
     symRefUp: true,
-    layMargin: 4,
-    layProp: 13,
-    refBox: { left: 4, top: 4, width: 92, height: 11 },
-    verseBox: { left: 4, top: 18, width: 92, height: 76 },
+    layMargin: 1.5,
+    layProp: 9.5,
+    refBox: { left: 1.5, top: 1.5, width: 97, height: 9.5 },
+    verseBox: { left: 1.5, top: 12, width: 97, height: 86.5 },
     refStyle: { ...DEFAULT_REF_STYLE, fontFamily: 'Noto Serif Tamil, Georgia, serif', color: '#FFFCD34D' },
     verseStyle: { ...DEFAULT_VERSE_STYLE, fontFamily: 'Noto Serif Tamil, Georgia, serif', color: '#FFFFFBEB' },
     wocStyle: { fontWeight: 'Bold', fontStyle: 'Italic', decoration: 'None', color: '#FFFCA5A5' }
@@ -263,10 +263,10 @@ export const DEFAULT_THEMES: ThemeConfig[] = [
     effects: { ...DEFAULT_EFFECTS },
     symmetricalLayout: true,
     symRefUp: false,
-    layMargin: 3,
-    layProp: 12,
-    refBox: { left: 3, top: 82, width: 94, height: 11 },
-    verseBox: { left: 3, top: 12, width: 94, height: 68 },
+    layMargin: 1.5,
+    layProp: 9.5,
+    refBox: { left: 1.5, top: 89, width: 97, height: 9.5 },
+    verseBox: { left: 1.5, top: 1.5, width: 97, height: 86.5 },
     refStyle: { ...DEFAULT_REF_STYLE, color: '#FFFFFFFF', outlineThick: 2.5, outlineColor: '#FF000000' },
     verseStyle: { ...DEFAULT_VERSE_STYLE, color: '#FFFFFFFF', outlineThick: 2.5, outlineColor: '#FF000000' },
     wocStyle: { fontWeight: 'Bold', fontStyle: 'Italic', decoration: 'None', color: '#FFFFD1D1' }
@@ -278,9 +278,9 @@ export const DEFAULT_ASPECT: AspectConfig = {
   refAllBooks: true,
   mergeRefVer: false,
   showVersionTag: true,
-  dualGapPct: 7,
-  secondaryScalePct: 88,
-  lineHeight: 1.3,
+  dualGapPct: 3.5,
+  secondaryScalePct: 95,
+  lineHeight: 1.14,
   highlightWords: true,
   highlightColor: '#5500FF00',
   wordsOfChrist: true,
@@ -383,10 +383,13 @@ export const DEFAULT_VOICE: VoiceConfig = {
   ndiAudioSource: '',
   enableQuoteFallback: true,
   enableConsensusVoter: true,
+  enableRescueSlm: true,
+  rawMicAudio: false,
   autoStartWorker: false,
   globalHotkey: false,
   pauseOnManualClick: true,
-  customKeyterms: []
+  customKeyterms: [],
+  customAliases: []
 }
 
 export const DEFAULT_NDIMON: NdiMonConfig = {
@@ -472,8 +475,8 @@ export function computeThemeBoxes(theme: ThemeConfig): { refBox: { left: number;
   if (!theme.symmetricalLayout) return { refBox: theme.refBox, verseBox: theme.verseBox }
   const m = theme.layMargin
   const innerH = Math.max(10, 100 - m * 2)
-  const refH = Math.max(5, Math.min(40, (innerH * theme.layProp) / 100 + 2))
-  const gap = 2
+  const refH = Math.max(5, Math.min(40, (innerH * theme.layProp) / 100))
+  const gap = 1
   const verseH = Math.max(10, innerH - refH - gap)
   if (theme.symRefUp) {
     return {

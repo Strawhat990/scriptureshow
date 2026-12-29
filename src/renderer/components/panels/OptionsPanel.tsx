@@ -1326,7 +1326,7 @@ export function OptionsPanel({
               <label className="chk-label"><input type="checkbox" checked={config.aspect.addAcronym} onChange={(e) => onSaveConfig({ aspect: { ...config.aspect, addAcronym: e.target.checked } })} /> Append version acronym in header</label>
               <SliderRow
                 label="Middle Gap"
-                value={typeof config.aspect.dualGapPct === 'number' ? config.aspect.dualGapPct : 7}
+                value={typeof config.aspect.dualGapPct === 'number' ? config.aspect.dualGapPct : 3.5}
                 min={0}
                 max={15}
                 step={0.5}
@@ -1335,7 +1335,7 @@ export function OptionsPanel({
               />
               <SliderRow
                 label="Secondary Max"
-                value={typeof config.aspect.secondaryScalePct === 'number' ? config.aspect.secondaryScalePct : 88}
+                value={typeof config.aspect.secondaryScalePct === 'number' ? config.aspect.secondaryScalePct : 95}
                 min={60}
                 max={100}
                 step={2}
@@ -1344,10 +1344,10 @@ export function OptionsPanel({
               />
               <SliderRow
                 label="Line Height"
-                value={config.aspect.lineHeight || 1.3}
-                min={1.15}
+                value={config.aspect.lineHeight || 1.14}
+                min={1.05}
                 max={1.5}
-                step={0.05}
+                step={0.02}
                 formatValue={(v) => `${v.toFixed(2)}×`}
                 onChange={(lineHeight) => onSaveConfig({ aspect: { ...config.aspect, lineHeight } })}
               />

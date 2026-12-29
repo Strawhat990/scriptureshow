@@ -15,7 +15,7 @@ class HardwareProfile:
     has_sm120: bool
 
 
-def detect_hardware(requested: str = "auto") -> HardwareProfile:
+def detect_hardware(requested: str = "auto", models_dir: str | None = None) -> HardwareProfile:
     try:
         import torch
         if torch.cuda.is_available():
@@ -28,7 +28,14 @@ def detect_hardware(requested: str = "auto") -> HardwareProfile:
             has_sm120 = "sm_120" in archs or props.major < 12
             if requested == "auto":
                 if total_mb >= 12000:
-                    prof = "ultra-rtx5080"
+                    has_indic = False
+                    if models_dir:
+                        try:
+                            from engines.model_paths import has_local_model
+                            has_indic = has_local_model("bodhan-ai/indic-transcribe-core", models_dir)
+                        except Exception:
+                            has_indic = False
+                    prof = "rtx5080-best" if has_indic else "ultra-rtx5080"
                 elif total_mb >= 7000:
                     prof = "fast-dual"
                 else:

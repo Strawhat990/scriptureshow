@@ -145,7 +145,7 @@ describe('ConfigStore verse theme & style persistence', () => {
     // First launch migrates 72 -> 150 and stamps themesMigrationVersion = 1
     const s1 = new ConfigStore('Default')
     expect(s1.config.themesMigrationVersion).toBe(CURRENT_THEMES_MIGRATION_VERSION)
-    expect(s1.themes.find((t) => t.id === 'royal-blue')!.verseStyle.maxSize).toBe(150)
+    expect(s1.themes.find((t) => t.id === 'royal-blue')!.verseStyle.maxSize).toBe(180)
 
     // Now user intentionally sets Royal Blue maxSize back to 72
     s1.saveThemes(s1.themes.map((t) => (t.id === 'royal-blue' ? { ...t, verseStyle: { ...t.verseStyle, maxSize: 72 } } : t)))

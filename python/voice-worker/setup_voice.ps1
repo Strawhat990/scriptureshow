@@ -1,13 +1,16 @@
 ﻿<#
   ScriptureShow — Universal Voice Engine Setup (Any Windows PC)
   Auto-detects GPU hardware and installs the matching offline Tamil + English stack:
-    - RTX 50xx Blackwell (sm_120)    -> PyTorch cu128 + ultra-rtx5080 models
+    - RTX 50xx Blackwell (sm_120)    -> PyTorch cu128 + rtx5080-best (<=70% GPU cap)
     - RTX 20xx/30xx/40xx & GTX 16xx  -> PyTorch cu128/cu124 + fast-dual or dev-4gb
     - No NVIDIA GPU (CPU only)       -> PyTorch CPU + whisper-small
   Supports:
     -DryRun                 Print detected plan without modifying disk
     -SkipModels             Install Python + PyTorch + deps only
     -IncludeConformer       Also pre-download optional IndicConformer 600M
+    -IncludeIndicTranscribe Also pre-download bodhan-ai/indic-transcribe-core (free, gated HF login once)
+    -IncludeRescueSlm       Also pre-download Qwen/Qwen3-1.7B rescue SLM (free, Apache 2.0)
+    -CleanDuplicateCache    Remove redundant HF blobs/ cache duplicates after flat download
     -OfflineBundle <dir>    Copy wheels/models from an air-gapped USB bundle
     -Target <auto|rtx5080|cuda|cpu>
   Emits JSON progress lines: {"step":"...","pct":0..100,"msg":"..."}
@@ -17,6 +20,9 @@ param(
   [string]$Target = "auto",
   [switch]$SkipModels,
   [switch]$IncludeConformer,
+  [switch]$IncludeIndicTranscribe,
+  [switch]$IncludeRescueSlm,
+  [switch]$CleanDuplicateCache,
   [switch]$DryRun
 )
 
@@ -178,7 +184,7 @@ if ($offlineWheels -and (Test-Path $offlineWheels)) {
   & $Py -m pip install -r $reqPath
 }
 
-# 7. Download or import offline models matching detected hardware tier
+# 7. Download or import offline models into flat folders (<MODELS_DIR>/<org>__<repo>)
 New-Item -ItemType Directory -Force $ModelsDir | Out-Null
 $offlineModels = if ($OfflineBundle) { Join-Path $OfflineBundle "models" } else { "" }
 
@@ -190,6 +196,8 @@ if ($offlineModels -and (Test-Path $offlineModels)) {
   $env:SCRIPTURESHOW_MODELS_DIR = $ModelsDir
   $env:SCRIPTURESHOW_TIER = $modelTier
   $env:SCRIPTURESHOW_INCLUDE_CONFORMER = if ($IncludeConformer) { "1" } else { "0" }
+  $env:SCRIPTURESHOW_INCLUDE_INDIC = if ($IncludeIndicTranscribe -or $modelTier -eq "ultra-rtx5080") { "1" } else { "0" }
+  $env:SCRIPTURESHOW_INCLUDE_SLM = if ($IncludeRescueSlm -or $modelTier -eq "ultra-rtx5080") { "1" } else { "0" }
   $dlCode = @'
 import os
 from huggingface_hub import snapshot_download
@@ -197,10 +205,16 @@ from huggingface_hub import snapshot_download
 models_dir = os.environ["SCRIPTURESHOW_MODELS_DIR"]
 tier = os.environ["SCRIPTURESHOW_TIER"]
 inc_conf = os.environ.get("SCRIPTURESHOW_INCLUDE_CONFORMER") == "1"
+inc_indic = os.environ.get("SCRIPTURESHOW_INCLUDE_INDIC") == "1"
+inc_slm = os.environ.get("SCRIPTURESHOW_INCLUDE_SLM") == "1"
 
 repos = []
 if tier == "ultra-rtx5080":
     repos = ["openai/whisper-large-v3-turbo", "lemuralabs/tamil-asr-qwen3"]
+    if inc_indic:
+        repos.append("bodhan-ai/indic-transcribe-core")
+    if inc_slm:
+        repos.append("Qwen/Qwen3-1.7B")
     if inc_conf:
         repos.append("ai4bharat/indic-conformer-600m-multilingual")
 elif tier == "fast-dual":
@@ -210,11 +224,28 @@ else:
 
 for repo in repos:
     local = os.path.join(models_dir, repo.replace("/", "__"))
-    print(f"Downloading {repo} -> {local}", flush=True)
-    snapshot_download(repo_id=repo, local_dir=local)
+    print(f"Checking/downloading {repo} -> {local}", flush=True)
+    try:
+        snapshot_download(repo_id=repo, local_dir=local)
+    except Exception as e:
+        if "401" in str(e) or "403" in str(e) or "gated" in str(e).lower():
+            print(f"[SKIPPED gated] {repo}: accept free license at https://huggingface.co/{repo} and run 'huggingface-cli login'.", flush=True)
+        else:
+            print(f"[WARN] {repo}: {e}", flush=True)
 print("Models ready.", flush=True)
 '@
   $dlCode | & $Py -
+}
+
+if ($CleanDuplicateCache) {
+  Emit-Progress "cleanup" 96 "Removing duplicate Hugging Face cache blobs..."
+  foreach ($dup in @("blobs", "models--lemuralabs--tamil-asr-qwen3", "models--openai--whisper-large-v3-turbo", "models--ai4bharat--indic-conformer-600m-multilingual", ".locks")) {
+    $dp = Join-Path $ModelsDir $dup
+    if (Test-Path $dp) {
+      Remove-Item -Path $dp -Recurse -Force -ErrorAction SilentlyContinue
+      Write-Output "Removed duplicate cache: $dup"
+    }
+  }
 }
 
 Emit-Progress "done" 100 "Voice setup complete ($gpuName / $modelTier)."

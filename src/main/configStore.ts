@@ -10,7 +10,7 @@ import {
 } from '@shared/defaults'
 import type { AppConfig, HistoryItem, ProgramItem, ThemeConfig, VerseRef } from '@shared/types'
 
-export const CURRENT_THEMES_MIGRATION_VERSION = 1
+export const CURRENT_THEMES_MIGRATION_VERSION = 2
 
 function isValidThemeEntry(t: unknown): t is ThemeConfig {
   return Boolean(t && typeof t === 'object' && typeof (t as ThemeConfig).id === 'string' && typeof (t as ThemeConfig).name === 'string')
@@ -136,6 +136,16 @@ export class ConfigStore {
         }
         dirty = true
       }
+      if (rawLayoutVersion < 5) {
+        merged.uiLayoutVersion = 5
+        merged.aspect = {
+          ...merged.aspect,
+          dualGapPct: 3.5,
+          secondaryScalePct: 95,
+          lineHeight: 1.14
+        }
+        dirty = true
+      }
       const clean = merged as unknown as Record<string, unknown>
       for (const k of ['refAddAcronym', 'refAllBooks', 'brwFontStyle', 'customTranslations']) {
         if (k in clean) { delete clean[k]; dirty = true }
@@ -169,7 +179,17 @@ export class ConfigStore {
             next = { ...next, refBoxStyle: ltDefault.refBoxStyle, verseBoxStyle: ltDefault.verseBoxStyle }
           }
           if (next.verseStyle && (next.verseStyle.maxSize === 72 || (next.id === 'royal-blue' && next.verseStyle.maxSize <= 100))) {
-            next = { ...next, verseStyle: { ...next.verseStyle, maxSize: 150 } }
+            next = { ...next, verseStyle: { ...next.verseStyle, maxSize: 180 } }
+          }
+          if (themeMigVer < 2 && next.symmetricalLayout && !next.isLowerThird && next.id !== 'lower-third-broadcast') {
+            next = {
+              ...next,
+              layMargin: next.layMargin >= 3 ? 1.5 : next.layMargin,
+              layProp: next.layProp >= 12 ? 9.5 : next.layProp,
+              verseStyle: next.verseStyle && next.verseStyle.maxSize === 150
+                ? { ...next.verseStyle, maxSize: 180 }
+                : next.verseStyle
+            }
           }
           if (next.refStyle && (next.refStyle.maxSize === 64 || (next.id === 'royal-blue' && next.refStyle.color === '#FFFDE68A'))) {
             next = {
@@ -181,8 +201,8 @@ export class ConfigStore {
               }
             }
           }
-          if (next.symmetricalLayout && (next.id === 'royal-blue' || next.id === 'classic-black') && (next.layMargin === 3 || (next.id === 'royal-blue' && next.layMargin === 0.5))) {
-            next = { ...next, layMargin: 4, layProp: 13 }
+          if (themeMigVer < 1 && next.symmetricalLayout && (next.id === 'royal-blue' || next.id === 'classic-black') && (next.layMargin === 3 || (next.id === 'royal-blue' && next.layMargin === 0.5))) {
+            next = { ...next, layMargin: 1.5, layProp: 9.5 }
           }
           const addDevanagari = (fam: string) =>
             fam && fam.includes('Noto Sans Tamil') && !fam.includes('Noto Sans Devanagari')

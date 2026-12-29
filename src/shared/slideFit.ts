@@ -29,7 +29,7 @@ export function computeSafeInnerLayout(
   // Convert inner-frame gap (default 7%) to verse-zone % (~87% of inner frame -> * 1.15, clamped safely)
   const rawGap = isCompactLowerThird
     ? Math.max(0, Math.min(8, dualGapPct * 0.6))
-    : Math.max(0, Math.min(18, dualGapPct * (100 / 85)))
+    : Math.max(0, Math.min(18, dualGapPct))
   const gap = Number(rawGap.toFixed(2))
 
   if (count === 2) {
@@ -106,6 +106,31 @@ export function computeBalancedSecondaryCap(
   const ratio = Math.max(0.5, Math.min(1, secondaryScalePct / 100))
   const scaled = Math.floor(primaryFittedPx * ratio)
   return Math.max(minSize, Math.min(secondaryStyleMaxPx, scaled))
+}
+
+/**
+ * Jointly binary-searches the single largest Primary font size P in [minPrimary, maxCap]
+ * such that Primary (at P) + Secondary/extras (at computeBalancedSecondaryCap(P))
+ * fit together inside `totalHeight` with exact `gapPx` between blocks and no horizontal overflow.
+ */
+export function computeJointFontSizes(
+  lineCount: number,
+  minPrimary: number,
+  minSecondary: number,
+  maxCap: number,
+  secondaryScalePct: number,
+  fitsAll: (sizes: number[]) => boolean
+): number[] {
+  const count = Math.max(0, Math.floor(lineCount))
+  if (count === 0) return []
+  const sizesForPrimary = (primaryPx: number): number[] => {
+    const out: number[] = [primaryPx]
+    const secCap = computeBalancedSecondaryCap(primaryPx, maxCap, secondaryScalePct, minSecondary)
+    for (let i = 1; i < count; i++) out.push(secCap)
+    return out
+  }
+  const bestPrimary = binarySearchFontSize(minPrimary, maxCap, (p) => fitsAll(sizesForPrimary(p)))
+  return sizesForPrimary(bestPrimary)
 }
 
 /**

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   binarySearchFontSize,
   computeBalancedSecondaryCap,
+  computeJointFontSizes,
   computeSafeInnerLayout,
   formatTagPrefix
 } from '../src/shared/slideFit'
@@ -45,5 +46,29 @@ describe('slideFit', () => {
     expect(formatTagPrefix('KJV', true)).toBe('[KJV] ')
     expect(formatTagPrefix('KJV', false)).toBe('')
     expect(formatTagPrefix('  ', true)).toBe('')
+  })
+
+  it('jointly maximizes bilingual font sizes inside the full verse zone without overflow', () => {
+    // Model a 5-line Tamil primary + 3-line English secondary inside an 880px tall zone with 30px gap
+    const zoneH = 880
+    const gapPx = 30
+    const fits = (sizes: number[]) => {
+      const hTa = sizes[0] * 1.14 * 5
+      const hEn = sizes[1] * 1.14 * 3
+      return hTa + gapPx + hEn <= zoneH
+    }
+    const [p, s] = computeJointFontSizes(2, 20, 18, 180, 95, fits)
+    expect(p).toBeGreaterThan(85) // Way bigger than old 50.5% slot (~72px max!)
+    expect(s).toBe(Math.floor(p * 0.95))
+    expect(fits([p, s])).toBe(true)
+    expect(fits([p + 1, Math.floor((p + 1) * 0.95)])).toBe(false)
+  })
+
+  it('respects minPrimary/minSecondary floor for extreme text lengths and handles 3+ languages', () => {
+    const floored = computeJointFontSizes(2, 20, 18, 180, 95, () => false)
+    expect(floored).toEqual([20, 19]) // floor(20 * 0.95) = 19 (>= minSecondary 18)
+
+    const tri = computeJointFontSizes(3, 20, 18, 180, 90, (sz) => sz[0] <= 70)
+    expect(tri).toEqual([70, 63, 63])
   })
 })

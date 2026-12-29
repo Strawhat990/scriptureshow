@@ -66,4 +66,37 @@ describe('VoiceManager manual click override', () => {
     vm.testTranscript('Matthew 5:11')
     expect(matches).toHaveLength(1)
   })
+
+  it('merges paused split Tamil utterances via 8s rolling context', () => {
+    vi.useFakeTimers()
+    const vm = new VoiceManager(
+      () => ({ ...DEFAULT_VOICE, cooldownMs: 300 }),
+      () => 'KJV',
+      mockDb
+    )
+    const matches: Array<{ matched: { ref: { book: number; chapter: number; verse: number }; engine?: string } }> = []
+    vm.on('match', (m) => matches.push(m))
+
+    vm.testTranscript('மத்தேயுவில் எடுத்துக்கொள்ளுங்கள்')
+    expect(matches).toHaveLength(0)
+
+    vi.advanceTimersByTime(1500)
+    vm.testTranscript('அஞ்சு பதினொண்ணு')
+    expect(matches).toHaveLength(1)
+    expect(matches[0].matched.ref).toEqual({ book: 40, chapter: 5, verse: 11 })
+    expect(matches[0].matched.engine).toBe('rolling')
+  })
+
+  it('uses custom mispronunciation aliases in VoiceManager', () => {
+    const vm = new VoiceManager(
+      () => ({ ...DEFAULT_VOICE, cooldownMs: 300, customAliases: [{ phrase: 'தெசலோனிக்கு', bookId: 52 }] }),
+      () => 'KJV',
+      mockDb
+    )
+    const matches: Array<{ matched: { ref: { book: number; chapter: number; verse: number } } }> = []
+    vm.on('match', (m) => matches.push(m))
+    vm.testTranscript('தெசலோனிக்கு 5 16')
+    expect(matches).toHaveLength(1)
+    expect(matches[0].matched.ref).toEqual({ book: 52, chapter: 5, verse: 16 })
+  })
 })

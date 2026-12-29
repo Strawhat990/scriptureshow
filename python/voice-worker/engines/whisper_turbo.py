@@ -3,10 +3,13 @@ from __future__ import annotations
 import os
 import numpy as np
 
+from engines.model_paths import resolve_model_path
+
 DEFAULT_BIBLE_PROMPT = (
-    "Matthew, Mark, Luke, John, Acts, Romans, Corinthians, Galatians, Ephesians, "
-    "Philippians, Colossians, Thessalonians, Timothy, Titus, Philemon, Hebrews, James, "
-    "Peter, Jude, Revelation, Genesis, Exodus, Psalms, Proverbs, Isaiah, chapter, verse."
+    "Genesis, Exodus, Psalms, Proverbs, Isaiah, Jeremiah, Ezekiel, Daniel, "
+    "Matthew, Mark, Luke, John, Acts, Romans, 1 Corinthians, 2 Corinthians, "
+    "Galatians, Ephesians, Philippians, Colossians, 1 Thessalonians, 2 Thessalonians, "
+    "1 Timothy, 2 Timothy, Titus, Hebrews, James, 1 Peter, 2 Peter, Jude, Revelation, chapter, verse."
 )
 
 
@@ -17,13 +20,15 @@ class WhisperTurboEngine:
 
         self.device = device
         self.dtype = getattr(torch, dtype_str, torch.float32)
-        self.processor = AutoProcessor.from_pretrained(model_id, cache_dir=cache_dir)
+        path_or_id, is_local = resolve_model_path(model_id, cache_dir or "")
+        kw = {"local_files_only": True} if is_local else {"cache_dir": cache_dir}
+        self.processor = AutoProcessor.from_pretrained(path_or_id, **kw)
         self.model = AutoModelForSpeechSeq2Seq.from_pretrained(
-            model_id,
+            path_or_id,
             dtype=self.dtype,
             low_cpu_mem_usage=True,
             attn_implementation="sdpa" if device.startswith("cuda") else "eager",
-            cache_dir=cache_dir,
+            **kw,
         ).to(device)
         self.model.eval()
         self.prompt_text = DEFAULT_BIBLE_PROMPT

@@ -345,8 +345,9 @@ export function App(): React.JSX.Element {
           audio: {
             deviceId: config.voice.micDeviceId ? { exact: config.voice.micDeviceId } : undefined,
             channelCount: 1,
-            echoCancellation: true,
-            noiseSuppression: true
+            echoCancellation: !config.voice.rawMicAudio,
+            noiseSuppression: !config.voice.rawMicAudio,
+            autoGainControl: !config.voice.rawMicAudio
           }
         })
         mediaStreamRef.current = stream
