@@ -135,7 +135,16 @@ export function BrowserPanel({
   const selectVerseDirect = (v: number) => {
     lastClickedKeyRef.current = `${ref.book}:${ref.chapter}:${v}`
     try { window.getSelection()?.removeAllRanges() } catch {}
-    onPreview({ book: ref.book, chapter: ref.chapter, verse: v })
+    const isAlreadyLive =
+      state.visible &&
+      !state.frozen &&
+      state.liveRef.book === ref.book &&
+      state.liveRef.chapter === ref.chapter &&
+      state.liveRef.verse === v &&
+      !state.liveRef.endVerse
+    if (!isAlreadyLive) {
+      onShow({ book: ref.book, chapter: ref.chapter, verse: v })
+    }
   }
 
   const commitGuidedVerse = (v: number, goLive = false) => {
@@ -369,10 +378,6 @@ export function BrowserPanel({
                         }
                         selectVerseDirect(row.verse)
                       }}
-                      onDoubleClick={() => {
-                        lastClickedKeyRef.current = `${row.book}:${row.chapter}:${row.verse}`
-                        onShow({ book: row.book, chapter: row.chapter, verse: row.verse })
-                      }}
                     >
                       <td className="col1">
                         <span className="nrver">{row.chapter} : {row.verse}</span>
@@ -460,7 +465,6 @@ export function BrowserPanel({
                   key={v}
                   className={`bs-jump-num ${v === ref.verse ? 'active' : ''}`}
                   onClick={() => selectVerseDirect(v)}
-                  onDoubleClick={() => onShow({ book: ref.book, chapter: ref.chapter, verse: v })}
                 >
                   {v}
                 </button>
