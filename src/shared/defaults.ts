@@ -439,6 +439,7 @@ export function createDefaultConfig(dataOutputDir = ''): AppConfig {
     tooltips: true,
     brwFullChapter: true,
     brwAbcBooks: false,
+    brwBookLang: 'en',
     brwColorBooks: false,
     brwFontName: 'Noto Sans Tamil, Noto Sans Devanagari, Trebuchet MS, Segoe UI, sans-serif',
     brwFontSize: 15,

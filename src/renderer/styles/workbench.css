@@ -490,6 +490,11 @@ body.bs-night .opt-card {
   color: #ffffff;
   font-weight: 600;
 }
+.seg-group.seg-xs .seg-btn {
+  padding: 1px 4px;
+  font-size: 9.5px;
+  line-height: 1.2;
+}
 
 /* Compact status chips for Display -> NDI 6 */
 .status-chips {

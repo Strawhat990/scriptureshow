@@ -1,4 +1,4 @@
-import type { BookInfo } from './types'
+import type { BookInfo, BookListLang } from './types'
 
 // All 66 canonical books with English, Tamil script, Romanized Tanglish aliases,
 // common phonetic typos, categories (matching BibleShow.css), and KJV versification.
@@ -207,7 +207,7 @@ export function getBookById(id: number): BookInfo | undefined {
   return BIBLE_BOOKS.find((b) => b.id === id)
 }
 
-export function normalizeBibleLangCode(language?: string, fallback = 'en'): 'en' | 'ta' | 'hi' {
+export function normalizeBibleLangCode(language?: string, fallback = 'en'): BookListLang {
   const s = (language || '').trim().toLowerCase()
   if (s.startsWith('ta') || s.includes('tamil')) return 'ta'
   if (s.startsWith('hi') || s.includes('hindi')) return 'hi'
@@ -216,6 +216,24 @@ export function normalizeBibleLangCode(language?: string, fallback = 'en'): 'en'
   if (fb.startsWith('ta') || fb.includes('tamil')) return 'ta'
   if (fb.startsWith('hi') || fb.includes('hindi')) return 'hi'
   return 'en'
+}
+
+export function resolveBookListLang(bookLang?: BookListLang, fallback = 'en'): BookListLang {
+  if (bookLang === 'en' || bookLang === 'ta' || bookLang === 'hi') return bookLang
+  return normalizeBibleLangCode(fallback)
+}
+
+export function getAvailableBookLangs(
+  bibles: Array<{ language?: string }>,
+  current?: BookListLang
+): BookListLang[] {
+  const langs = new Set<BookListLang>(['en', 'ta'])
+  for (const b of bibles) {
+    const code = normalizeBibleLangCode(b.language)
+    if (code === 'hi') langs.add('hi')
+  }
+  if (current) langs.add(current)
+  return (['en', 'ta', 'hi'] as BookListLang[]).filter((l) => langs.has(l))
 }
 
 export function getBookDisplayName(id: number, language: string): string {

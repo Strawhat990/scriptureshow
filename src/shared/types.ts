@@ -1,3 +1,5 @@
+export type BookListLang = 'en' | 'ta' | 'hi'
+
 export type BookCategory =
   | 'law'
   | 'history'
@@ -424,6 +426,7 @@ export interface AppConfig {
   tooltips: boolean
   brwFullChapter: boolean
   brwAbcBooks: boolean
+  brwBookLang?: BookListLang
   brwColorBooks?: boolean
   brwFontName: string
   brwFontSize: number

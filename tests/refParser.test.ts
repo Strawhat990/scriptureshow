@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { arbitrateTranscripts, parseScriptureReference } from '../src/shared/refParser'
-import { BIBLE_BOOKS, getBookDisplayName, normalizeBibleLangCode } from '../src/shared/books'
+import { BIBLE_BOOKS, getAvailableBookLangs, getBookDisplayName, normalizeBibleLangCode, resolveBookListLang } from '../src/shared/books'
 
 describe('BIBLE_BOOKS metadata', () => {
   it('contains all 66 canonical books with Tamil & English names', () => {
@@ -84,6 +84,18 @@ describe('parseScriptureReference — English, typos, spoken numbers & slot fusi
     expect(getBookDisplayName(42, 'ta')).toBe('லூக்கா')
     expect(getBookDisplayName(1, 'Hindi')).toBe('उत्पत्ति')
     expect(getBookDisplayName(42, 'English')).toBe('Luke')
+  })
+
+  it('resolves independent book list language and available toggle options', () => {
+    expect(resolveBookListLang('en', 'ta')).toBe('en')
+    expect(resolveBookListLang('ta', 'en')).toBe('ta')
+    expect(resolveBookListLang('hi', 'en')).toBe('hi')
+    expect(resolveBookListLang(undefined, 'ta')).toBe('ta')
+    expect(getAvailableBookLangs([{ language: 'English' }, { language: 'Tamil' }])).toEqual(['en', 'ta'])
+    expect(
+      getAvailableBookLangs([{ language: 'English' }, { language: 'Tamil' }, { language: 'Hindi' }])
+    ).toEqual(['en', 'ta', 'hi'])
+    expect(getAvailableBookLangs([{ language: 'English' }], 'hi')).toEqual(['en', 'ta', 'hi'])
   })
 
   it('fuses book name and chapter/verse digits across English transcript candidates', () => {

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, Eye, Pause, Play, Square } from 'lucide-react'
+import { ArrowLeft, Eye, Pause, Play, Snowflake, Square } from 'lucide-react'
 import type { AppConfig, BibleMeta, LiveState, VerseRecord, VerseRef } from '@shared/types'
-import { BIBLE_BOOKS, formatRefLabel, getBookById, getBookDisplayName, normalizeBibleLangCode } from '@shared/books'
+import { BIBLE_BOOKS, formatRefLabel, getBookById, getBookDisplayName, resolveBookListLang } from '@shared/books'
 import { parseWordsOfChrist } from '@shared/textFormatter'
 
 export type BrowserMode = 'books' | 'chapters' | 'pick-verse' | 'verses'
@@ -14,7 +14,7 @@ interface Props {
   onSetMode: (m: BrowserMode) => void
   onPreview: (ref: VerseRef) => void
   onShow: (ref: VerseRef) => void
-  onFreeze: () => void
+  onFreeze: (ref: VerseRef) => void
   onHide: () => void
   onAddProgram: (ref: VerseRef) => void
   onHighlight: (text: string) => void
@@ -29,6 +29,7 @@ export function BrowserPanel({
   onSetMode,
   onPreview,
   onShow,
+  onFreeze,
   onHide,
   onAddProgram,
   onHighlight,
@@ -156,9 +157,8 @@ export function BrowserPanel({
     onSetMode('verses')
   }
 
-  const primaryBible = bibles?.find((b) => b.id === activeVers[0]) || bibles?.[0]
-  const primaryLang = normalizeBibleLangCode(primaryBible?.language, config.language)
-  const bookLabel = (b: typeof activeBook) => getBookDisplayName(b.id, primaryLang)
+  const bookLang = resolveBookListLang(config.brwBookLang, 'en')
+  const bookLabel = (b: typeof activeBook) => getBookDisplayName(b.id, bookLang)
   const crumbBook = mode === 'verses' ? activeBook : draftBook
   const crumbChapter = mode === 'verses' ? ref.chapter : pickedChapter
 
@@ -207,7 +207,7 @@ export function BrowserPanel({
               type="button"
               className="bs-crumb-btn active"
               onClick={() => openPickVerseStep(ref.book, ref.chapter)}
-              title={`Current: ${formatRefLabel(ref.book, ref.chapter, ref.verse, ref.endVerse, primaryLang, activeVers[0])}`}
+              title={`Current: ${formatRefLabel(ref.book, ref.chapter, ref.verse, ref.endVerse, bookLang, activeVers[0])}`}
             >
               v.{ref.verse}{ref.endVerse && ref.endVerse > ref.verse ? `–${ref.endVerse}` : ''}
             </button>
@@ -414,6 +414,29 @@ export function BrowserPanel({
                             }}
                           >
                             +
+                          </button>
+                        </div>
+                        <div className="row-frz">
+                          <button
+                            type="button"
+                            className={`frzbut ${isFrozen ? 'is-frozen' : ''}`}
+                            data-verse-frz-state={isFrozen ? 'frozen' : isLive ? 'live' : 'idle'}
+                            aria-pressed={isFrozen}
+                            title={
+                              isFrozen
+                                ? 'Verse is frozen — click to unfreeze'
+                                : isLive
+                                  ? 'Freeze this live verse'
+                                  : 'Show and freeze this verse'
+                            }
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              lastClickedKeyRef.current = `${row.book}:${row.chapter}:${row.verse}`
+                              onFreeze({ book: row.book, chapter: row.chapter, verse: row.verse })
+                            }}
+                          >
+                            <Snowflake size={10} strokeWidth={2.2} />
+                            <span>{isFrozen ? 'Unfreeze' : 'Freeze'}</span>
                           </button>
                         </div>
                       </td>

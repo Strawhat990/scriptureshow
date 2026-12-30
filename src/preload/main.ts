@@ -56,6 +56,7 @@ const api = {
   setPreview: (ref: VerseRef) => ipcRenderer.invoke('live:preview', ref),
   showLive: (ref?: VerseRef, part?: number) => ipcRenderer.invoke('live:show', ref, part),
   toggleShowFreeze: () => ipcRenderer.invoke('live:toggleShowFreeze'),
+  freezeVerse: (ref: VerseRef) => ipcRenderer.invoke('live:freezeVerse', ref),
   hideLive: () => ipcRenderer.invoke('live:hide'),
   setPart: (delta: number) => ipcRenderer.invoke('live:setPart', delta),
   setHighlight: (text: string) => ipcRenderer.invoke('live:highlight', text),

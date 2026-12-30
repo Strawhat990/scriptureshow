@@ -421,6 +421,36 @@ export class DisplayManager {
     }
   }
 
+  public freezeVerse(ref: VerseRef): void {
+    this.onManualNav?.()
+    const isSameLive =
+      this.visible &&
+      this.liveRef.book === ref.book &&
+      this.liveRef.chapter === ref.chapter &&
+      this.liveRef.verse === ref.verse &&
+      (this.liveRef.endVerse || this.liveRef.verse) === (ref.endVerse || ref.verse)
+
+    if (isSameLive) {
+      this.frozen = !this.frozen
+      this.pushUpdate('none')
+      return
+    }
+
+    const wasVisible = this.visible
+    this.previewRef = { ...ref }
+    this.liveRef = { ...ref }
+    this.store.config.lastRef = { ...ref }
+    this.store.saveConfig()
+    this.addHistory(ref)
+    this.partIndex = 0
+    this.visible = true
+    this.frozen = true
+    if (this.store.config.copyright.duration > 0) {
+      this.showCopyrightUntil = Date.now() + this.store.config.copyright.duration * 1000
+    }
+    this.pushUpdate(wasVisible ? 'advance' : 'start')
+  }
+
   public hideLive(): void {
     this.onManualNav?.()
     if (this.autoPlayState === 'playing') this.stopAutoPlay()

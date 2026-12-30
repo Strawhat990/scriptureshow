@@ -35,7 +35,7 @@ body.bs-night .bs-browser table.txtbib tr.bibrow:hover {
 .bs-browser table.txtbib td.col1 {
   text-align: center;
   border-right: 1px dotted #9cb4cf;
-  width: 66px;
+  width: 78px;
   white-space: nowrap;
   vertical-align: middle;
   padding: 4px 5px;
@@ -125,6 +125,7 @@ body.bs-night .bs-browser span.Isus {
 }
 
 .bs-browser .row-acts button {
+  flex: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -186,6 +187,57 @@ body.bs-night .bs-browser .row-acts button.shwbut.is-preview {
 }
 .bs-browser .row-acts button.shwbut.is-frozen:hover {
   border-color: #075985;
+  background: linear-gradient(180deg, #0ea5e9 0%, #0369a1 100%);
+}
+
+.bs-browser .row-frz {
+  margin-top: 2px;
+  display: flex;
+  justify-content: center;
+}
+
+.bs-browser .row-frz button.frzbut {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  width: 100%;
+  height: 19px;
+  padding: 0 4px;
+  font-size: 9.5px;
+  font-weight: 700;
+  border: 1px solid #8ea7c4;
+  border-radius: 3px;
+  cursor: pointer;
+  background: linear-gradient(180deg, #fcfdff 0%, #dde6f2 100%);
+  color: #0369a1;
+  white-space: nowrap;
+}
+.bs-browser .row-frz button.frzbut:hover {
+  border-color: #0284c7;
+  background: linear-gradient(180deg, #f0f9ff 0%, #bae6fd 100%);
+}
+.bs-browser .row-frz button.frzbut.is-frozen {
+  color: #ffffff;
+  border-color: #0369a1;
+  background: linear-gradient(180deg, #38bdf8 0%, #0284c7 100%);
+}
+.bs-browser .row-frz button.frzbut.is-frozen:hover {
+  border-color: #075985;
+  background: linear-gradient(180deg, #0ea5e9 0%, #0369a1 100%);
+}
+body.bs-night .bs-browser .row-frz button.frzbut {
+  background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
+  border-color: #3d567c;
+  color: #7dd3fc;
+}
+body.bs-night .bs-browser .row-frz button.frzbut:hover {
+  border-color: #38bdf8;
+  background: linear-gradient(180deg, #0c4a6e 0%, #082f49 100%);
+}
+body.bs-night .bs-browser .row-frz button.frzbut.is-frozen {
+  color: #ffffff;
+  border-color: #0ea5e9;
   background: linear-gradient(180deg, #0ea5e9 0%, #0369a1 100%);
 }
 

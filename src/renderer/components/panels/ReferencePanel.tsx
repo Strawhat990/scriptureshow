@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react'
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpDown, Download, Info } from 'lucide-react'
 import type { AppConfig, BibleMeta, VerseRef } from '@shared/types'
-import { BIBLE_BOOKS, formatRefLabel, getBookById, getBookDisplayName, normalizeBibleLangCode } from '@shared/books'
+import { BIBLE_BOOKS, formatRefLabel, getAvailableBookLangs, getBookById, getBookDisplayName, resolveBookListLang } from '@shared/books'
 import { parseScriptureReference } from '@shared/refParser'
 
 interface Props {
@@ -32,17 +32,21 @@ export function ReferencePanel({
   const vCount = book.chapterCounts[previewRef.chapter - 1] || 1
   const primaryVer = config.activeVersions[0] || bibles[0]?.id || 'KJV'
   const selectedBible = bibles.find((b) => b.id === primaryVer) || bibles[0]
-  const primaryLang = normalizeBibleLangCode(selectedBible?.language, config.language)
+  const bookLang = resolveBookListLang(config.brwBookLang, 'en')
+  const availableBookLangs = useMemo(
+    () => getAvailableBookLangs(bibles, config.brwBookLang),
+    [bibles, config.brwBookLang]
+  )
 
   const sortedBooks = useMemo(() => {
     const arr = [...BIBLE_BOOKS]
     if (config.brwAbcBooks) {
       arr.sort((a, b) =>
-        getBookDisplayName(a.id, primaryLang).localeCompare(getBookDisplayName(b.id, primaryLang), primaryLang)
+        getBookDisplayName(a.id, bookLang).localeCompare(getBookDisplayName(b.id, bookLang), bookLang)
       )
     }
     return arr
-  }, [config.brwAbcBooks, primaryLang])
+  }, [config.brwAbcBooks, bookLang])
 
   const toggleVersion = (id: string) => {
     const cur = config.activeVersions
@@ -169,9 +173,36 @@ export function ReferencePanel({
 
       {/* Book List (clean white matching photo, optional pastel category colors) */}
       <div className="col grow" style={{ minHeight: 120, gap: 2 }}>
-        <div className="row" style={{ justifyContent: 'space-between' }}>
-          <span style={{ fontSize: 10.5, fontWeight: 600 }}>Book</span>
-          <label className="chk-label muted" style={{ fontSize: 10 }}>
+        <div className="row" style={{ justifyContent: 'space-between', gap: 3 }}>
+          <div className="row" style={{ gap: 4, minWidth: 0 }}>
+            <span style={{ fontSize: 10.5, fontWeight: 600 }}>Book</span>
+            <div
+              className="seg-group seg-xs"
+              role="group"
+              aria-label="Book list language"
+              data-role="book-lang-toggle"
+            >
+              {availableBookLangs.map((lang) => (
+                <button
+                  key={lang}
+                  type="button"
+                  className={`seg-btn ${bookLang === lang ? 'active' : ''}`}
+                  aria-pressed={bookLang === lang}
+                  title={
+                    lang === 'ta'
+                      ? 'Show book names in Tamil'
+                      : lang === 'hi'
+                        ? 'Show book names in Hindi'
+                        : 'Show book names in English'
+                  }
+                  onClick={() => onSaveConfig({ brwBookLang: lang })}
+                >
+                  {lang.toUpperCase()}
+                </button>
+              ))}
+            </div>
+          </div>
+          <label className="chk-label muted" style={{ fontSize: 10, flexShrink: 0 }}>
             <input type="checkbox" checked={config.brwAbcBooks} onChange={(e) => onSaveConfig({ brwAbcBooks: e.target.checked })} /> A-Z
           </label>
         </div>
@@ -186,7 +217,7 @@ export function ReferencePanel({
                 onClick={() => onPreview({ book: b.id, chapter: 1, verse: 1 })}
               >
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {getBookDisplayName(b.id, primaryLang)}
+                  {getBookDisplayName(b.id, bookLang)}
                 </span>
               </div>
             )
@@ -252,7 +283,7 @@ export function ReferencePanel({
       </div>
 
       <div className="muted" style={{ fontSize: 10, paddingTop: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-        {formatRefLabel(previewRef.book, previewRef.chapter, previewRef.verse, previewRef.endVerse, primaryLang, primaryVer)}
+        {formatRefLabel(previewRef.book, previewRef.chapter, previewRef.verse, previewRef.endVerse, bookLang, primaryVer)}
       </div>
 
       {infoBible && (

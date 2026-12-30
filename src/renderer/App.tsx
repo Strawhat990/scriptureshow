@@ -560,7 +560,7 @@ export function App(): React.JSX.Element {
                     onSetMode={setBrowserMode}
                     onPreview={(r) => void window.scriptureShow.setPreview(r)}
                     onShow={(r) => void window.scriptureShow.showLive(r)}
-                    onFreeze={() => void window.scriptureShow.toggleShowFreeze()}
+                    onFreeze={(r) => void window.scriptureShow.freezeVerse(r)}
                     onHide={() => void window.scriptureShow.hideLive()}
                     onAddProgram={(r) => {
                       const id = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `prg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`

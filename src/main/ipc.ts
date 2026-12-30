@@ -329,6 +329,7 @@ export function registerIpc(deps: IpcDeps): void {
   ipcMain.handle('live:preview', (_e, ref: VerseRef) => display.setPreview(ref))
   ipcMain.handle('live:show', (_e, ref?: VerseRef, part?: number) => display.showLive(ref, part))
   ipcMain.handle('live:toggleShowFreeze', () => display.toggleShowFreeze())
+  ipcMain.handle('live:freezeVerse', (_e, ref: VerseRef) => display.freezeVerse(ref))
   ipcMain.handle('live:hide', () => display.hideLive())
   ipcMain.handle('live:setPart', (_e, delta: number) => display.setPart(delta))
   ipcMain.handle('live:highlight', (_e, text: string) => {
