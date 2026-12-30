@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft, Eye, Pause, Play, Square } from 'lucide-react'
 import type { AppConfig, BibleMeta, LiveState, VerseRecord, VerseRef } from '@shared/types'
 import { BIBLE_BOOKS, formatRefLabel, getBookById, getBookDisplayName, normalizeBibleLangCode } from '@shared/books'
 import { parseWordsOfChrist } from '@shared/textFormatter'
@@ -29,6 +29,7 @@ export function BrowserPanel({
   onSetMode,
   onPreview,
   onShow,
+  onHide,
   onAddProgram,
   onHighlight,
   onChangeFontSize
@@ -333,6 +334,27 @@ export function BrowserPanel({
                   const isPrev = state.previewRef.book === row.book && state.previewRef.chapter === row.chapter && state.previewRef.verse === row.verse
                   const isPly = state.autoPlayState === 'playing' && isLive
                   const cls = isFrozen ? 'bibrow frzrow' : isPly ? 'bibrow plyrow' : isLive ? 'bibrow shwrow' : isPrev ? 'bibrow prvrow' : 'bibrow'
+                  const btnState = isFrozen ? 'frozen' : isPly ? 'playing' : isLive ? 'live' : isPrev ? 'preview' : 'idle'
+                  const btnClass =
+                    btnState === 'frozen'
+                      ? 'shwbut is-frozen'
+                      : btnState === 'playing'
+                        ? 'shwbut is-playing'
+                        : btnState === 'live'
+                          ? 'shwbut is-live'
+                          : btnState === 'preview'
+                            ? 'shwbut is-preview'
+                            : 'shwbut'
+                  const btnTitle =
+                    btnState === 'frozen'
+                      ? 'Frozen live — click to resume live'
+                      : btnState === 'playing'
+                        ? 'Playing in AutoPlay — click to stop/hide'
+                        : btnState === 'live'
+                          ? 'Currently live — click to hide'
+                          : btnState === 'preview'
+                            ? 'Selected in Preview — click to show live'
+                            : 'Show Live immediately'
 
                   return (
                     <tr
@@ -356,15 +378,28 @@ export function BrowserPanel({
                         <span className="nrver">{row.chapter} : {row.verse}</span>
                         <div className="row-acts">
                           <button
-                            className="shwbut"
-                            title="Show Live immediately"
+                            className={btnClass}
+                            data-verse-btn-state={btnState}
+                            title={btnTitle}
                             onClick={(e) => {
                               e.stopPropagation()
                               lastClickedKeyRef.current = `${row.book}:${row.chapter}:${row.verse}`
-                              onShow({ book: row.book, chapter: row.chapter, verse: row.verse })
+                              if (isLive && !isFrozen) {
+                                onHide()
+                              } else {
+                                onShow({ book: row.book, chapter: row.chapter, verse: row.verse })
+                              }
                             }}
                           >
-                            ▶
+                            {isFrozen ? (
+                              <Pause size={11} fill="currentColor" strokeWidth={2.2} />
+                            ) : isLive || isPly ? (
+                              <Square size={10} fill="currentColor" strokeWidth={2} />
+                            ) : isPrev ? (
+                              <Eye size={12} strokeWidth={2.2} />
+                            ) : (
+                              <Play size={11} fill="currentColor" strokeWidth={1.8} />
+                            )}
                           </button>
                           <button
                             title="Add to Program"

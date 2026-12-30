@@ -23,6 +23,7 @@ export class ConfigStore {
   public readonly biblesDir: string
   public readonly dataOutputDir: string
   public readonly profileName: string
+  public readonly isFreshConfig: boolean
   private readonly configPath: string
   private readonly themesPath: string
   private readonly statePath: string
@@ -48,6 +49,7 @@ export class ConfigStore {
     this.themesPath = path.join(this.themesDir, 'themes.json')
     this.statePath = path.join(this.profilesDir, 'session.json')
 
+    this.isFreshConfig = !fs.existsSync(this.configPath) && !fs.existsSync(`${this.configPath}.bak`)
     this.config = this.loadConfig()
     this.themes = this.loadThemes()
     this.loadSession()

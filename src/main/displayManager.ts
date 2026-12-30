@@ -52,6 +52,7 @@ export class DisplayManager {
   private readonly lastNdiPaintAt = new Map<number, number>()
   private readonly lastDataPngAt = new Map<number, number>()
   private readonly displayOpacityCache = new Map<number, boolean>()
+  private isShuttingDown = false
   private showCopyrightUntil = 0
   private latestSlides!: Record<1 | 2 | 3 | 4, SlidePayload>
   private latestPreviewSlide!: SlidePayload
@@ -588,11 +589,27 @@ export class DisplayManager {
       if (cfg.winEnabled) {
         const { display: target } = resolveTargetDisplay(cfg, displays, primaryId)
         if (!target) continue
+        const wantsSecondary =
+          (typeof cfg.screenId === 'number' && cfg.screenId !== primaryId) ||
+          (cfg.screenId === undefined && cfg.screenIndex > 0)
+        if (wantsSecondary && target.id === primaryId) {
+          // Keep winEnabled: true persisted, but avoid covering the primary screen while the secondary monitor is disconnected
+          if (existing) {
+            this.displayWindows.delete(cfg.id)
+            this.displayOpacityCache.delete(cfg.id)
+            if (!existing.isDestroyed()) existing.close()
+          }
+          continue
+        }
         const onPrimary = target.id === primaryId
         const bounds = this.computeDisplayBounds(cfg, target.bounds, Boolean(theme.isLowerThird))
         const prevTrans = this.displayOpacityCache.get(cfg.id)
         if (!existing || existing.isDestroyed() || prevTrans !== useTransparent) {
-          if (existing && !existing.isDestroyed()) existing.close()
+          if (existing) {
+            this.displayWindows.delete(cfg.id)
+            this.displayOpacityCache.delete(cfg.id)
+            if (!existing.isDestroyed()) existing.close()
+          }
           const w = this.createOutputWindow(cfg, bounds, false, useTransparent, isFullscreen, onPrimary)
           this.displayWindows.set(cfg.id, w)
           this.displayOpacityCache.set(cfg.id, useTransparent)
@@ -720,6 +737,7 @@ export class DisplayManager {
         if (this.displayWindows.get(cfg.id) === win) {
           this.displayWindows.delete(cfg.id)
           this.displayOpacityCache.delete(cfg.id)
+          if (this.isShuttingDown) return
           const cur = this.store.config.displays[cfg.id - 1]
           if (cur.winEnabled) {
             const nextDisplays = this.store.config.displays.map((d) =>
@@ -948,7 +966,12 @@ export class DisplayManager {
     }
   }
 
+  public prepareForQuit(): void {
+    this.isShuttingDown = true
+  }
+
   public closeAll(): void {
+    this.isShuttingDown = true
     this.clearAutoPlayTimer()
     if (this.screenSyncTimer) {
       clearTimeout(this.screenSyncTimer)
@@ -957,14 +980,16 @@ export class DisplayManager {
     screen.removeListener('display-added', this.screenListener)
     screen.removeListener('display-removed', this.screenListener)
     screen.removeListener('display-metrics-changed', this.screenListener)
-    for (const w of this.displayWindows.values()) {
-      if (!w.isDestroyed()) w.close()
-    }
-    for (const w of this.offscreenWindows.values()) {
-      if (!w.isDestroyed()) w.close()
-    }
+    const displayWins = [...this.displayWindows.values()]
+    const offscreenWins = [...this.offscreenWindows.values()]
     this.displayWindows.clear()
     this.offscreenWindows.clear()
     this.displayOpacityCache.clear()
+    for (const w of displayWins) {
+      if (!w.isDestroyed()) w.close()
+    }
+    for (const w of offscreenWins) {
+      if (!w.isDestroyed()) w.close()
+    }
   }
 }

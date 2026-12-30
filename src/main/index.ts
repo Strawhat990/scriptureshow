@@ -264,6 +264,8 @@ function createMainWindow(): void {
   mainWindow.on('closed', () => {
     if (resizeTimer) clearTimeout(resizeTimer)
     mainWindow = null
+    display?.prepareForQuit()
+    app.quit()
   })
 }
 
@@ -356,6 +358,12 @@ app.whenReady().then(async () => {
   }
   applyCspHeader(session.defaultSession, process.env.ELECTRON_RENDERER_URL)
   store = new ConfigStore(profileName)
+  if (store.isFreshConfig && screen.getAllDisplays().length > 1 && !store.config.displays[0].winEnabled) {
+    const nextDisplays = store.config.displays.map((d, i) =>
+      i === 0 ? { ...d, winEnabled: true } : d
+    ) as AppConfig['displays']
+    store.saveConfig({ displays: nextDisplays })
+  }
   bibleDb = new BibleDatabase(store.biblesDir)
   await bibleDb.init()
 
@@ -505,6 +513,10 @@ app.whenReady().then(async () => {
       void updater.checkForUpdates(false)
     }, 5000)
   }
+})
+
+app.on('before-quit', () => {
+  display?.prepareForQuit()
 })
 
 app.on('will-quit', () => {
