@@ -206,18 +206,9 @@ export function VoicePanel({
         )}
       </div>
 
-      {/* Compact side-by-side Language & Trigger selects */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 3, flexShrink: 0 }}>
-        <select
-          title="Voice recognition language"
-          style={{ width: '100%', minWidth: 0, fontSize: 10, padding: '1px 2px', height: 21 }}
-          value={vc.languageMode}
-          onChange={(e) => onSaveConfig({ voice: { ...vc, languageMode: e.target.value as AppConfig['voice']['languageMode'] } })}
-        >
-          <option value="auto">Auto TA+EN</option>
-          <option value="ta">Tamil Only</option>
-          <option value="en">English Only</option>
-        </select>
+      {/* English-only label & Trigger mode select */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: 4, alignItems: 'center', flexShrink: 0 }}>
+        <span className="muted" style={{ fontSize: 10, fontWeight: 700, padding: '0 3px' }} title="English Voice-to-Verse">EN</span>
         <select
           title="Verse trigger mode"
           style={{ width: '100%', minWidth: 0, fontSize: 10, padding: '1px 2px', height: 21 }}
@@ -230,15 +221,11 @@ export function VoicePanel({
         </select>
       </div>
 
-      {/* Live EN / TA Transcript Box */}
+      {/* Live EN Transcript Box */}
       <div className="white-box" style={{ padding: '2px 5px', fontSize: 10, lineHeight: 1.25, flexShrink: 0 }}>
         <div style={{ wordBreak: 'break-word' }}>
           <span className="muted" style={{ fontSize: 9 }}>EN: </span>
           <span>{vs.lastTranscriptEn || '—'}</span>
-        </div>
-        <div style={{ wordBreak: 'break-word', marginTop: 1, borderTop: '1px solid rgba(125,158,197,0.25)', paddingTop: 1 }}>
-          <span className="muted" style={{ fontSize: 9 }}>TA: </span>
-          <span>{vs.lastTranscriptTa || '—'}</span>
         </div>
       </div>
 
@@ -318,13 +305,8 @@ export function VoicePanel({
                 <label>Engine Profile</label>
                 <select value={vc.profile} onChange={(e) => onSaveConfig({ voice: { ...vc, profile: e.target.value as VoiceEngineProfile } })}>
                   <option value="auto">Auto-Detect GPU (best available &lt;=70% GPU)</option>
-                  <option value="rtx5080-best">Best RTX 5080 (&lt;=70% GPU: Indic-Transcribe + Qwen3 + Whisper + Rescue)</option>
-                  <option value="ultra-rtx5080">Ultra RTX 5080 (Whisper-Turbo + Tamil-Qwen3 1.7B)</option>
-                  <option value="fast-dual">Fast Dual (Whisper-Turbo + Indic)</option>
+                  <option value="whisper-turbo">Whisper Large-v3-Turbo</option>
                   <option value="dev-4gb">Dev 4GB (GTX 1650 Low VRAM)</option>
-                  <option value="whisper-turbo">Whisper Large-v3-Turbo Only</option>
-                  <option value="tamil-qwen3">Tamil-ASR-Qwen3 1.7B Only</option>
-                  <option value="indic-conformer">IndicConformer 600M Only</option>
                   <option value="cpu">CPU Fallback</option>
                 </select>
                 <label>Input Source</label>
@@ -384,7 +366,6 @@ export function VoicePanel({
 
               <div className="chk-grid-2">
                 <label className="chk-label"><input type="checkbox" checked={Boolean(vc.globalHotkey)} onChange={(e) => onSaveConfig({ voice: { ...vc, globalHotkey: e.target.checked } })} /> Global hotkey</label>
-                <label className="chk-label"><input type="checkbox" checked={vc.enableConsensusVoter} onChange={(e) => onSaveConfig({ voice: { ...vc, enableConsensusVoter: e.target.checked } })} /> Consensus voter</label>
                 <label className="chk-label"><input type="checkbox" checked={vc.enableQuoteFallback} onChange={(e) => onSaveConfig({ voice: { ...vc, enableQuoteFallback: e.target.checked } })} /> Quote fallback</label>
                 <label className="chk-label"><input type="checkbox" checked={vc.autoStartWorker} onChange={(e) => onSaveConfig({ voice: { ...vc, autoStartWorker: e.target.checked } })} /> Auto-start GPU</label>
                 <label className="chk-label"><input type="checkbox" checked={vc.enableRescueSlm !== false} onChange={(e) => onSaveConfig({ voice: { ...vc, enableRescueSlm: e.target.checked } })} /> SLM mispronunciation rescue</label>
@@ -433,7 +414,7 @@ export function VoicePanel({
                   <input
                     type="text"
                     className="grow"
-                    placeholder="e.g. தெசலோனிய"
+                    placeholder="e.g. matthre"
                     value={newAliasPhrase}
                     onChange={(e) => setNewAliasPhrase(e.target.value)}
                     onKeyDown={(e) => { if (e.key === 'Enter') addCustomAlias() }}

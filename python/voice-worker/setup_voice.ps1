@@ -1,16 +1,14 @@
 ﻿<#
-  ScriptureShow — Universal Voice Engine Setup (Any Windows PC)
-  Auto-detects GPU hardware and installs the matching offline Tamil + English stack:
-    - RTX 50xx Blackwell (sm_120)    -> PyTorch cu128 + rtx5080-best (<=70% GPU cap)
-    - RTX 20xx/30xx/40xx & GTX 16xx  -> PyTorch cu128/cu124 + fast-dual or dev-4gb
+  ScriptureShow — Universal English Voice Engine Setup (Any Windows PC)
+  Auto-detects GPU hardware and installs the matching offline English stack:
+    - RTX 50xx Blackwell (sm_120)    -> PyTorch cu128 + whisper-turbo (<=70% GPU cap)
+    - RTX 20xx/30xx/40xx & GTX 16xx  -> PyTorch cu128/cu124 + whisper-turbo or dev-4gb
     - No NVIDIA GPU (CPU only)       -> PyTorch CPU + whisper-small
   Supports:
     -DryRun                 Print detected plan without modifying disk
     -SkipModels             Install Python + PyTorch + deps only
-    -IncludeConformer       Also pre-download optional IndicConformer 600M
-    -IncludeIndicTranscribe Also pre-download bodhan-ai/indic-transcribe-core (free, gated HF login once)
-    -IncludeRescueSlm       Also pre-download Qwen/Qwen3-1.7B rescue SLM (free, Apache 2.0)
-    -CleanDuplicateCache    Remove redundant HF blobs/ cache duplicates after flat download
+    -IncludeRescueSlm       Also pre-download Qwen/Qwen3-1.7B English rescue SLM (free, Apache 2.0)
+    -CleanDuplicateCache    Remove redundant HF blobs/ and legacy Tamil model folders
     -OfflineBundle <dir>    Copy wheels/models from an air-gapped USB bundle
     -Target <auto|rtx5080|cuda|cpu>
   Emits JSON progress lines: {"step":"...","pct":0..100,"msg":"..."}
@@ -19,8 +17,6 @@ param(
   [string]$OfflineBundle = "",
   [string]$Target = "auto",
   [switch]$SkipModels,
-  [switch]$IncludeConformer,
-  [switch]$IncludeIndicTranscribe,
   [switch]$IncludeRescueSlm,
   [switch]$CleanDuplicateCache,
   [switch]$DryRun
@@ -67,7 +63,7 @@ if ($smi) {
   } catch {}
 }
 
-# 3. Select PyTorch backend + model tier
+# 3. Select PyTorch backend + English model tier
 $torchMode = "cpu"
 $torchIndex = "https://download.pytorch.org/whl/cpu"
 $modelTier = "cpu"
@@ -81,8 +77,8 @@ if ($Target -eq "cpu" -or ($Target -eq "auto" -and $vramMb -eq 0)) {
 } elseif ($Target -eq "rtx5080" -or $ccNum -ge 12.0) {
   $torchMode = "cu128"
   $torchIndex = "https://download.pytorch.org/whl/cu128"
-  $modelTier = "ultra-rtx5080"
-  $minDiskGb = 12
+  $modelTier = "whisper-turbo"
+  $minDiskGb = 8
 } else {
   # GTX 16xx / RTX 20xx-40xx
   $drvMajor = 0
@@ -94,9 +90,8 @@ if ($Target -eq "cpu" -or ($Target -eq "auto" -and $vramMb -eq 0)) {
     $torchMode = "cu124"
     $torchIndex = "https://download.pytorch.org/whl/cu124"
   }
-  if ($vramMb -ge 12000) { $modelTier = "ultra-rtx5080"; $minDiskGb = 12 }
-  elseif ($vramMb -ge 7000) { $modelTier = "fast-dual"; $minDiskGb = 9 }
-  else { $modelTier = "dev-4gb"; $minDiskGb = 5 }
+  if ($vramMb -ge 7000) { $modelTier = "whisper-turbo"; $minDiskGb = 6 }
+  else { $modelTier = "dev-4gb"; $minDiskGb = 4 }
 }
 
 Emit-Progress "plan" 8 "Hardware: $gpuName ($vramMb MB, cc=$ccNum) -> $torchMode / $modelTier (Free disk: ${freeGb} GB)"
@@ -184,7 +179,7 @@ if ($offlineWheels -and (Test-Path $offlineWheels)) {
   & $Py -m pip install -r $reqPath
 }
 
-# 7. Download or import offline models into flat folders (<MODELS_DIR>/<org>__<repo>)
+# 7. Download or import offline English models into flat folders (<MODELS_DIR>/<org>__<repo>)
 New-Item -ItemType Directory -Force $ModelsDir | Out-Null
 $offlineModels = if ($OfflineBundle) { Join-Path $OfflineBundle "models" } else { "" }
 
@@ -192,33 +187,23 @@ if ($offlineModels -and (Test-Path $offlineModels)) {
   Emit-Progress "models" 78 "Copying offline models from USB bundle..."
   Copy-Item -Path (Join-Path $offlineModels "*") -Destination $ModelsDir -Recurse -Force
 } elseif (-not $SkipModels) {
-  Emit-Progress "models" 75 "Downloading offline speech models ($modelTier)..."
+  Emit-Progress "models" 75 "Downloading offline English speech models ($modelTier)..."
   $env:SCRIPTURESHOW_MODELS_DIR = $ModelsDir
   $env:SCRIPTURESHOW_TIER = $modelTier
-  $env:SCRIPTURESHOW_INCLUDE_CONFORMER = if ($IncludeConformer) { "1" } else { "0" }
-  $env:SCRIPTURESHOW_INCLUDE_INDIC = if ($IncludeIndicTranscribe -or $modelTier -eq "ultra-rtx5080") { "1" } else { "0" }
-  $env:SCRIPTURESHOW_INCLUDE_SLM = if ($IncludeRescueSlm -or $modelTier -eq "ultra-rtx5080") { "1" } else { "0" }
+  $env:SCRIPTURESHOW_INCLUDE_SLM = if ($IncludeRescueSlm -or ($modelTier -eq "whisper-turbo" -and $vramMb -ge 12000)) { "1" } else { "0" }
   $dlCode = @'
 import os
 from huggingface_hub import snapshot_download
 
 models_dir = os.environ["SCRIPTURESHOW_MODELS_DIR"]
 tier = os.environ["SCRIPTURESHOW_TIER"]
-inc_conf = os.environ.get("SCRIPTURESHOW_INCLUDE_CONFORMER") == "1"
-inc_indic = os.environ.get("SCRIPTURESHOW_INCLUDE_INDIC") == "1"
 inc_slm = os.environ.get("SCRIPTURESHOW_INCLUDE_SLM") == "1"
 
 repos = []
-if tier == "ultra-rtx5080":
-    repos = ["openai/whisper-large-v3-turbo", "lemuralabs/tamil-asr-qwen3"]
-    if inc_indic:
-        repos.append("bodhan-ai/indic-transcribe-core")
+if tier == "whisper-turbo":
+    repos = ["openai/whisper-large-v3-turbo"]
     if inc_slm:
         repos.append("Qwen/Qwen3-1.7B")
-    if inc_conf:
-        repos.append("ai4bharat/indic-conformer-600m-multilingual")
-elif tier == "fast-dual":
-    repos = ["openai/whisper-large-v3-turbo", "ai4bharat/indic-conformer-600m-multilingual"]
 else:
     repos = ["openai/whisper-small"]
 
@@ -238,14 +223,24 @@ print("Models ready.", flush=True)
 }
 
 if ($CleanDuplicateCache) {
-  Emit-Progress "cleanup" 96 "Removing duplicate Hugging Face cache blobs..."
-  foreach ($dup in @("blobs", "models--lemuralabs--tamil-asr-qwen3", "models--openai--whisper-large-v3-turbo", "models--ai4bharat--indic-conformer-600m-multilingual", ".locks")) {
+  Emit-Progress "cleanup" 96 "Removing duplicate Hugging Face cache blobs and legacy Tamil models..."
+  foreach ($dup in @(
+    "blobs",
+    "models--openai--whisper-large-v3-turbo",
+    "models--lemuralabs--tamil-asr-qwen3",
+    "models--ai4bharat--indic-conformer-600m-multilingual",
+    "models--bodhan-ai--indic-transcribe-core",
+    "lemuralabs__tamil-asr-qwen3",
+    "ai4bharat__indic-conformer-600m-multilingual",
+    "bodhan-ai__indic-transcribe-core",
+    ".locks"
+  )) {
     $dp = Join-Path $ModelsDir $dup
     if (Test-Path $dp) {
       Remove-Item -Path $dp -Recurse -Force -ErrorAction SilentlyContinue
-      Write-Output "Removed duplicate cache: $dup"
+      Write-Output "Removed cached folder: $dup"
     }
   }
 }
 
-Emit-Progress "done" 100 "Voice setup complete ($gpuName / $modelTier)."
+Emit-Progress "done" 100 "English voice setup complete ($gpuName / $modelTier)."

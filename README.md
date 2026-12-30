@@ -7,7 +7,7 @@ Clean-room **Electron + React + TypeScript** scripture presentation app inspired
 - **BibleShow UTF-16 file importers/exporters**: `.thm`, `.prg`, `.vls`, `.pls` + **JSON / Zefania XML** + legacy **Jet/Access `.bib` / `.vdb`** via `mdb-reader`
 - **4 Independent Display Outputs**: fullscreen secondary monitor, **NDI 6 BGRA straight-alpha key/fill** (via `.NET 8` `NdiBridge` sidecar, exact `1920×1080` DPI-compensated offscreen capture), live **`data1..4.xml` + `data1..4.png`** (vMix/OBS), and **built-in OBS/vMix Browser Source** (`http://127.0.0.1:45880/overlay/1..4`)
 - **Companion NDI Video Monitor (`NdiMon`)** window
-- **100% Offline Local Tamil + English (+ Tanglish) Voice-to-Verse GPU Worker** architected for **RTX 5080 (16 GB, `sm_120`, PyTorch `cu128`)** with 3.5 s manual-click override guard
+- **100% Offline Local English Voice-to-Verse GPU Worker** architected for **RTX 5080 (16 GB, `sm_120`, PyTorch `cu128`)** with 3.5 s manual-click override guard
 - **Safe Auto-Updater (`electron-updater`)** powered by GitHub Releases + automated GitHub Actions CI & Windows Release workflows
 
 ## Development (Any PC)
@@ -68,7 +68,7 @@ Open installed ScriptureShow → **Options → Preferences → Software Updates*
 1. Install `ScriptureShow-Setup-<version>-x64.exe` from `release/` or GitHub Releases.
 2. Open PowerShell in the installed `resources\voice-worker\` folder (or cloned repo `python\voice-worker\`):
    ```powershell
-   .\setup_rtx5080.ps1 -IncludeConformer
+   .\setup_rtx5080.ps1
    ```
-   (Installs official Vizrt-signed NDI 6 Runtime, .NET 8 Desktop Runtime, Python 3.12, PyTorch `cu128` for `sm_120`, and offline Tamil + English models. Use `-OfflineBundle D:\models` for USB transfer.)
-3. Open ScriptureShow → **Options → Voice** → **Start GPU** → speak `"Matthew 5:11"`, `"matthre 5:11"`, `"மத்தேயு 5:11"`, or `"Yovan 3:16"`.
+   (Installs official Vizrt-signed NDI 6 Runtime, .NET 8 Desktop Runtime, Python 3.12, PyTorch `cu128` for `sm_120`, and offline English Whisper models. Use `-OfflineBundle D:\models` for USB transfer or `-CleanDuplicateCache` to remove legacy Tamil model folders.)
+3. Open ScriptureShow → **Options → Voice** → **Start GPU** → speak `"Matthew 5:11"`, `"matthre 5:11"`, or `"John 3:16"`.

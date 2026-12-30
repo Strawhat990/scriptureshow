@@ -115,7 +115,7 @@ const api = {
   // System Readiness & 1-Click Installer
   checkSystem: () => ipcRenderer.invoke('system:check') as Promise<import('@shared/types').SystemReadiness>,
   installNdi: () => ipcRenderer.invoke('system:installNdi') as Promise<{ ok: boolean; readiness: import('@shared/types').SystemReadiness }>,
-  setupVoice: (opts?: { includeConformer?: boolean; skipModels?: boolean }) =>
+  setupVoice: (opts?: { skipModels?: boolean }) =>
     ipcRenderer.invoke('system:setupVoice', opts) as Promise<{ ok: boolean; readiness: import('@shared/types').SystemReadiness }>,
   installVoiceOffline: () =>
     ipcRenderer.invoke('system:installVoiceOffline') as Promise<{ ok: boolean; canceled?: boolean; readiness: import('@shared/types').SystemReadiness }>,

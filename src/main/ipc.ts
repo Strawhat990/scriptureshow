@@ -576,9 +576,9 @@ export function registerIpc(deps: IpcDeps): void {
     }
     return { ok, readiness: checkSystemReadiness() }
   })
-  ipcMain.handle('system:setupVoice', async (_e, opts?: { includeConformer?: boolean; skipModels?: boolean }) => {
+  ipcMain.handle('system:setupVoice', async (_e, opts?: { skipModels?: boolean }) => {
     const ok = await runVoiceSetup(
-      { includeConformer: Boolean(opts?.includeConformer), skipModels: Boolean(opts?.skipModels) },
+      { skipModels: Boolean(opts?.skipModels) },
       emitSetup
     )
     if (ok) {

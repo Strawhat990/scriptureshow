@@ -176,7 +176,7 @@ Write-Output '{"step":"done","pct":100,"msg":"NDI 6 Runtime installed."}'
  * Runs universal GPU-aware setup_voice.ps1 (or offline USB bundle import).
  */
 export function runVoiceSetup(
-  opts: { offlineBundle?: string; includeConformer?: boolean; skipModels?: boolean },
+  opts: { offlineBundle?: string; skipModels?: boolean },
   onProgress: (ev: SetupProgressEvent) => void
 ): Promise<boolean> {
   if (activeSetupProc) return Promise.resolve(false)
@@ -187,7 +187,6 @@ export function runVoiceSetup(
   }
   const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', scriptPath]
   if (opts.offlineBundle) args.push('-OfflineBundle', opts.offlineBundle)
-  if (opts.includeConformer) args.push('-IncludeConformer')
   if (opts.skipModels) args.push('-SkipModels')
   return runPowerShellTask('voice', args, onProgress)
 }

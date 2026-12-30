@@ -17,7 +17,7 @@ WORKER = HERE.parent
 
 async def main() -> None:
     proc = subprocess.Popen(
-        [sys.executable, str(WORKER / "server.py"), "--port", "45899", "--profile", "auto", "--lang", "auto"],
+        [sys.executable, str(WORKER / "server.py"), "--port", "45899", "--profile", "auto", "--lang", "en"],
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
@@ -67,7 +67,7 @@ async def main() -> None:
                 elapsed = (time.perf_counter() - t0) * 1000
                 print(
                     f"  [{elapsed:5.0f}ms] final={str(msg['isFinal']):5s} "
-                    f"asr={msg['asrMs']}ms en={msg['textEn']!r} ta={msg['textTa']!r}"
+                    f"asr={msg['asrMs']}ms en={msg['textEn']!r}"
                 )
                 if msg["isFinal"]:
                     break

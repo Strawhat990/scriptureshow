@@ -107,7 +107,7 @@ export interface ParsedReference {
   ref: VerseRef
   confidence: number // 0..1
   matchedBookText: string
-  source: 'en' | 'ta' | 'tanglish' | 'numeric'
+  source: 'en' | 'numeric'
   hasExplicitCue: boolean
   raw: string
 }
@@ -358,16 +358,11 @@ export type PanelId =
 
 export type VoiceEngineProfile =
   | 'auto'
-  | 'rtx5080-best'
-  | 'ultra-rtx5080'
-  | 'fast-dual'
-  | 'dev-4gb'
   | 'whisper-turbo'
-  | 'tamil-qwen3'
-  | 'indic-conformer'
+  | 'dev-4gb'
   | 'cpu'
 
-export type VoiceLanguageMode = 'auto' | 'ta' | 'en'
+export type VoiceLanguageMode = 'en'
 export type VoiceTriggerMode = 'instant' | 'preview' | 'ptt'
 
 export interface CustomBookAlias {
@@ -387,7 +382,6 @@ export interface VoiceConfig {
   micDeviceId: string
   ndiAudioSource: string
   enableQuoteFallback: boolean
-  enableConsensusVoter: boolean
   enableRescueSlm?: boolean
   rawMicAudio?: boolean
   autoStartWorker: boolean
@@ -526,7 +520,6 @@ export interface VoiceStatus {
   activeProfile: string
   loadedEngines: string[]
   lastTranscriptEn: string
-  lastTranscriptTa: string
   lastMatch: (ParsedReference & { engine?: string }) | null
   quoteCandidates: SearchResult[]
   vadMs: number

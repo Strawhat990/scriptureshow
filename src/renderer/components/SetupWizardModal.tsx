@@ -38,7 +38,6 @@ export function SetupWizardModal({ open, onClose }: Props): React.JSX.Element | 
   const [info, setInfo] = useState<SystemReadiness | null>(null)
   const [busy, setBusy] = useState<'ndi' | 'voice' | null>(null)
   const [progress, setProgress] = useState<SetupProgressEvent | null>(null)
-  const [includeConformer, setIncludeConformer] = useState(false)
 
   const refresh = () => {
     void window.scriptureShow.checkSystem().then(setInfo).catch(() => {})
@@ -70,7 +69,7 @@ export function SetupWizardModal({ open, onClose }: Props): React.JSX.Element | 
   const runVoice = async () => {
     setBusy('voice')
     setProgress({ task: 'voice', step: 'start', pct: 2, msg: 'Starting GPU-aware Voice setup…' })
-    const res = await window.scriptureShow.setupVoice({ includeConformer })
+    const res = await window.scriptureShow.setupVoice()
     setInfo(res.readiness)
     setBusy(null)
   }
@@ -100,7 +99,7 @@ export function SetupWizardModal({ open, onClose }: Props): React.JSX.Element | 
         </div>
 
         <div className="muted" style={{ fontSize: 10.5, marginBottom: 8 }}>
-          Bible projection works immediately offline. Use 1-click setup below for optional NDI 6 output and offline Tamil + English Voice-to-Verse.
+          Bible projection works immediately offline. Use 1-click setup below for optional NDI 6 output and offline English Voice-to-Verse.
           {info && info.freeDiskGb > 0 ? ` Free disk: ${info.freeDiskGb} GB.` : ''}
         </div>
 
@@ -163,16 +162,6 @@ export function SetupWizardModal({ open, onClose }: Props): React.JSX.Element | 
                   : 'Will auto-download matching models during Voice install (or copy via USB)'
               }
             />
-
-            <label className="chk-label" style={{ fontSize: 10.5, paddingTop: 2 }}>
-              <input
-                type="checkbox"
-                checked={includeConformer}
-                disabled={Boolean(busy)}
-                onChange={(e) => setIncludeConformer(e.target.checked)}
-              />
-              Also pre-download optional IndicConformer 600M (for 3-engine consensus on RTX 5080)
-            </label>
           </div>
         )}
 

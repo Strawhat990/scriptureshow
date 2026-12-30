@@ -373,7 +373,7 @@ export const DEFAULT_AUTOPLAY: AutoPlayConfig = {
 export const DEFAULT_VOICE: VoiceConfig = {
   enabled: false,
   profile: 'auto',
-  languageMode: 'auto',
+  languageMode: 'en',
   triggerMode: 'instant',
   confidenceThreshold: 0.72,
   cooldownMs: 1500,
@@ -382,7 +382,6 @@ export const DEFAULT_VOICE: VoiceConfig = {
   micDeviceId: '',
   ndiAudioSource: '',
   enableQuoteFallback: true,
-  enableConsensusVoter: true,
   enableRescueSlm: true,
   rawMicAudio: false,
   autoStartWorker: false,

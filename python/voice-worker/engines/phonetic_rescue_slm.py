@@ -10,27 +10,27 @@ import re
 from engines.model_paths import has_local_model, resolve_model_path
 
 BOOK_LIST_PROMPT = (
-    "1:Genesis/ஆதியாகமம் 2:Exodus/யாத்திராகமம் 3:Leviticus/லேவியராகமம் 4:Numbers/எண்ணாகமம் "
-    "5:Deuteronomy/உபாகமம் 6:Joshua/யோசுவா 7:Judges/நியாயாதிபதிகள் 8:Ruth/ரூத் "
-    "9:1 Samuel/1 சாமுவேல் 10:2 Samuel/2 சாமுவேல் 11:1 Kings/1 இராஜாக்கள் 12:2 Kings/2 இராஜாக்கள் "
-    "13:1 Chronicles/1 நாளாகமம் 14:2 Chronicles/2 நாளாகமம் 15:Ezra/எஸ்றா 16:Nehemiah/நெகேமியா "
-    "17:Esther/எஸ்தர் 18:Job/யோபு 19:Psalms/சங்கீதம் 20:Proverbs/நீதிமொழிகள் "
-    "21:Ecclesiastes/பிரசங்கி 22:Song/உன்னதப்பாட்டு 23:Isaiah/ஏசாயா 24:Jeremiah/எரேமியா "
-    "25:Lamentations/புலம்பல் 26:Ezekiel/எசேக்கியேல் 27:Daniel/தானியேல் 28:Hosea/ஓசியா "
-    "29:Joel/யோவேல் 30:Amos/ஆமோஸ் 31:Obadiah/ஒபதியா 32:Jonah/யோனா 33:Micah/மீகா "
-    "34:Nahum/நாகூம் 35:Habakkuk/ஆபகூக் 36:Zephaniah/செப்பனியா 37:Haggai/ஆகாய் "
-    "38:Zechariah/சகரியா 39:Malachi/மல்கியா 40:Matthew/மத்தேயு 41:Mark/மாற்கு 42:Luke/லூக்கா "
-    "43:John/யோவான் 44:Acts/அப்போஸ்தலர் 45:Romans/ரோமர் 46:1 Corinthians/1 கொரிந்தியர் "
-    "47:2 Corinthians/2 கொரிந்தியர் 48:Galatians/கலாத்தியர் 49:Ephesians/எபேசியர் "
-    "50:Philippians/பிலிப்பியர் 51:Colossians/கொலோசெயர் 52:1 Thess/1 தெசலோனிக்கேயர் "
-    "53:2 Thess/2 தெசலோனிக்கேயர் 54:1 Timothy/1 தீமோத்தேயு 55:2 Timothy/2 தீமோத்தேயு "
-    "56:Titus/தீத்து 57:Philemon/பிலேமோன் 58:Hebrews/எபிரெயர் 59:James/யாக்கோபு "
-    "60:1 Peter/1 பேதுரு 61:2 Peter/2 பேதுரு 62:1 John/1 யோவான் 63:2 John/2 யோவான் "
-    "64:3 John/3 யோவான் 65:Jude/யூதா 66:Revelation/வெளிப்படுத்தின விசேஷம்"
+    "1:Genesis 2:Exodus 3:Leviticus 4:Numbers "
+    "5:Deuteronomy 6:Joshua 7:Judges 8:Ruth "
+    "9:1 Samuel 10:2 Samuel 11:1 Kings 12:2 Kings "
+    "13:1 Chronicles 14:2 Chronicles 15:Ezra 16:Nehemiah "
+    "17:Esther 18:Job 19:Psalms 20:Proverbs "
+    "21:Ecclesiastes 22:Song of Solomon 23:Isaiah 24:Jeremiah "
+    "25:Lamentations 26:Ezekiel 27:Daniel 28:Hosea "
+    "29:Joel 30:Amos 31:Obadiah 32:Jonah 33:Micah "
+    "34:Nahum 35:Habakkuk 36:Zephaniah 37:Haggai "
+    "38:Zechariah 39:Malachi 40:Matthew 41:Mark 42:Luke "
+    "43:John 44:Acts 45:Romans 46:1 Corinthians "
+    "47:2 Corinthians 48:Galatians 49:Ephesians "
+    "50:Philippians 51:Colossians 52:1 Thessalonians "
+    "53:2 Thessalonians 54:1 Timothy 55:2 Timothy "
+    "56:Titus 57:Philemon 58:Hebrews 59:James "
+    "60:1 Peter 61:2 Peter 62:1 John 63:2 John "
+    "64:3 John 65:Jude 66:Revelation"
 )
 
 SYSTEM_PROMPT = (
-    "You extract a Bible scripture reference from noisy/mispronounced Tamil, Tanglish, or English ASR transcripts. "
+    "You extract a Bible scripture reference from noisy or mispronounced English ASR transcripts. "
     "Books:\n" + BOOK_LIST_PROMPT + "\n"
     'Reply ONLY with strict JSON: {"book":1-66,"chapter":int,"verse":int,"endVerse":int|null,"confidence":0-1} '
     'or {"none":true} if no reference is spoken. Never explain.'

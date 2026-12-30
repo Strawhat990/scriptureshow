@@ -1,5 +1,5 @@
 import { BIBLE_BOOKS, getBookById, isValidRef } from './books'
-import { hasTamilScript, latinPhoneticSkeleton, stripTamilCaseSuffix, tamilPhoneticSkeleton } from './tamilPhonetics'
+import { latinPhoneticSkeleton } from './englishPhonetics'
 import type { ParsedReference, VerseRef } from './types'
 
 // English spoken number map (0..90 + ordinals)
@@ -18,119 +18,37 @@ const EN_ORDINALS: Record<string, number> = {
   i: 1, ii: 2, iii: 3
 }
 
-// Tamil script + Romanized Tanglish spoken numbers (including colloquial -த்தி / நூத்தி forms 1..176)
-const TA_NUMBERS: Record<string, number> = {
-  'ஒன்று': 1, 'ஒண்ணு': 1, 'ஒன்னு': 1, 'முதல்': 1, 'முதலாம்': 1, 'ஒன்றாம்': 1, 'ஒண்ணாம்': 1,
-  'onru': 1, 'onnu': 1, 'ondru': 1, 'mudhal': 1, 'muthal': 1,
-  'இரண்டு': 2, 'ரெண்டு': 2, 'இரண்டாம்': 2, 'ரெண்டாம்': 2, 'irandu': 2, 'rendu': 2, 'irandam': 2, 'rendam': 2,
-  'மூன்று': 3, 'மூணு': 3, 'மூன்றாம்': 3, 'மூணாம்': 3, 'moondru': 3, 'moonu': 3, 'mundram': 3, 'moonam': 3,
-  'நான்கு': 4, 'நாலு': 4, 'நான்காம்': 4, 'நாலாம்': 4, 'naangu': 4, 'naalu': 4, 'nangu': 4, 'nalu': 4,
-  'ஐந்து': 5, 'அஞ்சு': 5, 'ஐந்தாம்': 5, 'அஞ்சாம்': 5, 'ainthu': 5, 'aindhu': 5, 'anju': 5, 'aindu': 5,
-  'ஆறு': 6, 'ஆறாம்': 6, 'aaru': 6, 'aru': 6,
-  'ஏழு': 7, 'ஏழாம்': 7, 'ezhu': 7, 'elu': 7,
-  'எட்டு': 8, 'எட்டாம்': 8, 'ettu': 8,
-  'ஒன்பது': 9, 'ஒம்பது': 9, 'ஒன்பதாம்': 9, 'onbathu': 9, 'ombadhu': 9, 'onbadhu': 9, 'ombathu': 9,
-  'பத்து': 10, 'பத்தாம்': 10, 'patthu': 10, 'pathu': 10,
-  'பதினொன்று': 11, 'பதினொண்ணு': 11, 'பதினொன்னு': 11, 'பதினொன்றாம்': 11, 'pathinonnu': 11, 'padhinonru': 11,
-  'பன்னிரண்டு': 12, 'பன்னெண்டு': 12, 'பன்னிரெண்டு': 12, 'பன்னிரண்டாம்': 12, 'pannirendu': 12, 'pannendu': 12,
-  'பதிமூன்று': 13, 'பதிமூணு': 13, 'பதிமூன்றாம்': 13, 'pathimoonu': 13, 'padhimoondru': 13,
-  'பதினான்கு': 14, 'பதிநாலு': 14, 'பதினாலு': 14, 'pathinaalu': 14, 'padhinaangu': 14,
-  'பதினைந்து': 15, 'பதினஞ்சு': 15, 'பதினைந்தாம்': 15, 'pathinainthu': 15, 'pathinanju': 15,
-  'பதினாறு': 16, 'பதினாறாம்': 16, 'pathinaaru': 16, 'padhinaaru': 16,
-  'பதினேழு': 17, 'பதினேழாம்': 17, 'pathinezhu': 17, 'padhinezhu': 17,
-  'பதினெட்டு': 18, 'பதினெட்டாம்': 18, 'pathinettu': 18, 'padhinettu': 18,
-  'பத்தொன்பது': 19, 'பத்தொம்பது': 19, 'பத்தொன்பதாம்': 19, 'pathonbathu': 19, 'patthonbadhu': 19, 'pathombathu': 19,
-  'இருபது': 20, 'இருபத்து': 20, 'இருபத்தி': 20, 'இருவத்தி': 20, 'இருபத்': 20,
-  'irupathu': 20, 'irupathi': 20, 'iruvadhu': 20, 'irubathu': 20, 'iruvathu': 20, 'iruvathi': 20,
-  'முப்பது': 30, 'முப்பத்து': 30, 'முப்பத்தி': 30, 'முப்பத்': 30,
-  'muppathu': 30, 'muppathi': 30, 'muppadhu': 30,
-  'நாற்பது': 40, 'நாப்பது': 40, 'நாற்பத்து': 40, 'நாற்பத்தி': 40, 'நாப்பத்தி': 40, 'நாற்பத்': 40,
-  'naarpathu': 40, 'naarpathi': 40, 'naarpadhu': 40, 'napathu': 40, 'napathi': 40,
-  'ஐம்பது': 50, 'அம்பது': 50, 'ஐம்பத்து': 50, 'ஐம்பத்தி': 50, 'அம்பத்தி': 50, 'ஐம்பத்': 50,
-  'aimbathu': 50, 'ambathu': 50, 'ambathi': 50, 'aimbathi': 50,
-  'அறுபது': 60, 'அறுபத்து': 60, 'அறுபத்தி': 60, 'அறுபத்': 60,
-  'arupathu': 60, 'arupathi': 60, 'arubathu': 60,
-  'எழுபது': 70, 'எழுபத்து': 70, 'எழுபத்தி': 70, 'எழுபத்': 70,
-  'ezhupathu': 70, 'ezhupathi': 70, 'elupathu': 70, 'elupathi': 70,
-  'எண்பது': 80, 'எம்பது': 80, 'எண்பத்து': 80, 'எண்பத்தி': 80, 'எம்பத்தி': 80, 'எண்பத்': 80,
-  'enbathu': 80, 'enbathi': 80, 'embathi': 80,
-  'தொண்ணூறு': 90, 'தொண்ணூற்று': 90, 'தொண்ணூத்தி': 90, 'தொன்னூத்தி': 90, 'தொண்ணூத்': 90,
-  'thonnooru': 90, 'thonnoothi': 90, 'thonooru': 90,
-  'நூறு': 100, 'நூற்று': 100, 'நூத்தி': 100, 'நூத்து': 100,
-  'nooru': 100, 'noothi': 100, 'nootru': 100,
-  // Tamil-script English spoken numbers (produced by Tamil-ASR-Qwen3 on Tanglish/English speech!)
-  'ஒன்': 1, 'வன்': 1, 'வண்': 1,
-  'டூ': 2, 'ட்டூ': 2,
-  'த்ரீ': 3, 'திரீ': 3, 'தீரீ': 3,
-  'ஃபோர்': 4, 'போர்': 4, 'ஃபோ': 4,
-  'ஃபைவ்': 5, 'பைவ்': 5, 'ஃபை': 5, 'ஃபைய்': 5,
-  'சிக்ஸ்': 6, 'ஸிக்ஸ்': 6, 'சிக்ஸ': 6,
-  'செவன்': 7, 'ஸெவன்': 7,
-  'எயிட்': 8, 'எய்ட்': 8, 'ஏய்ட்': 8,
-  'நைன்': 9, 'நெய்ன்': 9,
-  'டென்': 10, 'ட்டென்': 10,
-  'எலவன்': 11, 'லெவன்': 11, 'இலவன்': 11, 'எலெவன்': 11,
-  'ட்வெல்வ்': 12, 'ட்வெல்': 12, 'டுவெல்வ்': 12,
-  'தேர்ட்டீன்': 13, 'தேர்டீன்': 13, 'தர்ட்டீன்': 13,
-  'ஃபோர்ட்டீன்': 14, 'போர்ட்டீன்': 14, 'ஃபோர்டீன்': 14,
-  'ஃபிப்டீன்': 15, 'பிப்டீன்': 15, 'ஃபிஃப்டீன்': 15,
-  'சிக்ஸ்டீன்': 16, 'ஸிக்ஸ்டீன்': 16, 'சிக்ஸ்டின்': 16,
-  'செவன்டீன்': 17, 'செவென்டீன்': 17, 'ஸெவன்டீன்': 17,
-  'எய்ட்டீன்': 18, 'எயிடீன்': 18, 'எய்டீன்': 18,
-  'நைன்டீன்': 19, 'நெய்ன்டீன்': 19,
-  'ட்வென்டி': 20, 'டுவென்டி': 20, 'ட்வென்ட்டி': 20, 'டிவண்டி': 20,
-  'தேர்டி': 30, 'தேர்ட்டி': 30, 'தர்ட்டி': 30,
-  'ஃபோர்டி': 40, 'ஃபோர்ட்டி': 40, 'போர்ட்டி': 40,
-  'ஃபிப்டி': 50, 'ஃபிப்ட்டி': 50, 'பிப்டி': 50,
-  'சிக்ஸ்டி': 60, 'ஸிக்ஸ்டி': 60,
-  'செவன்டி': 70, 'ஸெவன்டி': 70,
-  'எய்டி': 80, 'எய்ட்டி': 80,
-  'நைன்டி': 90, 'நைன்ட்டி': 90,
-  'ஹண்ட்ரட்': 100, 'அண்ட்ரட்': 100, 'ஹன்ட்ரட்': 100
-}
-
-const TA_PREFIX_TENS: Array<[string, number]> = [
-  ['நூற்று', 100], ['நூத்தி', 100], ['நூத்து', 100], ['nootru', 100], ['noothi', 100], ['nooru', 100],
-  ['இருபத்து', 20], ['இருபத்தி', 20], ['இருவத்தி', 20], ['இருபத்', 20], ['irupathi', 20], ['irupathu', 20], ['iruvathi', 20], ['iruvathu', 20], ['irubathu', 20],
-  ['முப்பத்து', 30], ['முப்பத்தி', 30], ['முப்பத்', 30], ['muppathi', 30], ['muppathu', 30],
-  ['நாற்பத்து', 40], ['நாற்பத்தி', 40], ['நாப்பத்தி', 40], ['நாற்பத்', 40], ['naarpathi', 40], ['naarpathu', 40], ['napathi', 40], ['napathu', 40],
-  ['ஐம்பத்து', 50], ['ஐம்பத்தி', 50], ['அம்பத்தி', 50], ['ஐம்பத்', 50], ['aimbathi', 50], ['aimbathu', 50], ['ambathi', 50], ['ambathu', 50],
-  ['அறுபத்து', 60], ['அறுபத்தி', 60], ['அறுபத்', 60], ['arupathi', 60], ['arupathu', 60],
-  ['எழுபத்து', 70], ['எழுபத்தி', 70], ['எழுபத்', 70], ['ezhupathi', 70], ['ezhupathu', 70], ['elupathi', 70],
-  ['எண்பத்து', 80], ['எண்பத்தி', 80], ['எம்பத்தி', 80], ['எண்பத்', 80], ['enbathi', 80], ['enbathu', 80], ['embathi', 80],
-  ['தொண்ணூற்று', 90], ['தொண்ணூத்தி', 90], ['தொன்னூத்தி', 90], ['thonnoothi', 90], ['thonnooru', 90]
-]
-
-const CHAPTER_CUES = new Set([
-  'chapter', 'chap', 'ch', 'chp',
-  'அதிகாரம்', 'அதிகாரத்தில்', 'அதிகாரத்திலே', 'அதிகார', 'அதி',
-  'சாப்டர்', 'சேப்டர்', 'சப்டர்',
-  'adhigaram', 'athigaram', 'adhikaram', 'adigaram'
-])
-const VERSE_CUES = new Set([
-  'verse', 'verses', 'ver', 'vs', 'v',
-  'வசனம்', 'வசனத்தில்', 'வசனத்திலே', 'வசனங்கள்', 'வசன', 'வச', 'வச்சனம்', 'வ',
-  'வெர்ஸ்', 'வேர்ஸ்', 'வர்ஸ்', 'வெர்சஸ்',
-  'vasanam', 'vasanangal', 'vacanam'
-])
-const RANGE_CUES = new Set(['to', 'through', 'thru', 'till', 'until', 'dash', 'முதல்', 'வரை', 'வரைக்கும்', 'வரையில்', 'varai', 'varaikkum'])
+const CHAPTER_CUES = new Set(['chapter', 'chap', 'ch', 'chp'])
+const VERSE_CUES = new Set(['verse', 'verses', 'ver', 'vs', 'v'])
+const RANGE_CUES = new Set(['to', 'through', 'thru', 'till', 'until', 'dash'])
 const FILLER_CUES = new Set([
   'turn', 'with', 'me', 'open', 'your', 'bible', 'bibles', 'to', 'the', 'book', 'of',
-  'in', 'let', 'us', 'read', 'from', 'gospel', 'according', 'st', 'saint', 'please', 'go',
-  'எடுத்துக்கொள்ளுங்கள்', 'எடுத்துக்', 'கொள்ளுங்கள்', 'வாசிக்கலாம்', 'எடுங்கள்', 'பாருங்கள்',
-  'எடுக்கவும்', 'படியுங்கள்', 'திருப்புங்கள்', 'புத்தகத்தில்', 'சுவிசேஷம்', 'நாம்',
-  'டேர்ன்', 'டர்ன்', 'வித்', 'மீ', 'டு', 'தி',
-  'eduthukollungal', 'vasikkalam', 'vaasikkalam', 'edungal', 'parungal'
+  'in', 'let', 'us', 'read', 'from', 'gospel', 'according', 'st', 'saint', 'please', 'go'
 ])
 
-// Normalizes string for matching while preserving Tamil Unicode script
+// Romanized Tanglish aliases present in shared BIBLE_BOOKS metadata (excluded from English voice matching)
+const TANGLISH_ALIAS_FRAGMENTS = [
+  'aathiyagamam','athiyagamam','adhiyagamam','yathiragamam','yaathiragamam','leviyaragamam',
+  'ennagamam','upagamam','ubagamam','yosuva','yoshua','niyayathipathigal','rooth','samuvel',
+  'rajakkal','irajakkal','nalagamam','naalagamam','esra','negemiya','nehemiya','yobu','yopu',
+  'sangitham','sangeetham','sankeetham','sangeedam','neethimozhigal','neethimoligal','neethimoli','pirasangi','prasangi',
+  'unnathapattu','unnadappattu','esaya','yesaya','yeesaya','eremiya','yeremiya','pulambal',
+  'esekkiyel','ezekkiyel','thaniyel','daniyel','osiya','yovel','aamos','obathiya','yona',
+  'meega','meeka','nagoom','aabakook','seppaniya','aagai','hagai','sagariya','sakariya','malkiya',
+  'malgiya','matheyu','mattheyu','mathaiyu','marku','maarku','lukka','lookka','yovan','yowan',
+  'yohaan','yowaan','apposthalar','apostalar','romar','korithiyar','korinthiyar','kalathiyar',
+  'galathiyar','epesiyar','ebesiyar','pilippiyar','philippiyar','koloseyar','thesalonikkeyar',
+  'thimotheyu','theethu','pilemon','ebireyar','ebreyar','yakkobu','yakobu','pethuru','pedhuru',
+  'yutha','yoodha','velipaduthal','velipaduthina'
+]
+
 function normalizeText(input: string): string {
   return input
     .normalize('NFC')
     .replace(/[’'`]/g, '')
     .replace(/\b(twenty|thirty|forty|fourty|fifty|sixty|seventy|eighty|ninety)[-–—](one|two|three|four|five|six|seven|eight|nine)\b/gi, '$1 $2')
-    .replace(/([a-zA-Z\u0B80-\u0BFF])(\d)/g, '$1 $2')
-    .replace(/(\d)([a-zA-Z\u0B80-\u0BFF])/g, '$1 $2')
+    .replace(/([a-zA-Z])(\d)/g, '$1 $2')
+    .replace(/(\d)([a-zA-Z])/g, '$1 $2')
     .replace(/[:.,;!?()\[\]{}]/g, ' :sep: ')
     .replace(/[-–—]/g, ' - ')
     .toLowerCase()
@@ -142,7 +60,7 @@ function normalizeBookKey(s: string): string {
   return s.normalize('NFC').toLowerCase().replace(/[\s.\-']/g, '')
 }
 
-function isTamilText(s: string): boolean {
+function hasTamilScript(s: string): boolean {
   return /[\u0B80-\u0BFF]/.test(s)
 }
 
@@ -174,44 +92,29 @@ interface AliasEntry {
   key: string
   phonoKey: string
   raw: string
-  source: 'en' | 'ta' | 'tanglish'
+  source: 'en'
 }
 
 const BOOK_ALIASES: AliasEntry[] = (() => {
   const list: AliasEntry[] = []
   const seen = new Set<string>()
   for (const b of BIBLE_BOOKS) {
-    const push = (raw: string, source: 'en' | 'ta' | 'tanglish') => {
+    const push = (raw: string) => {
+      if (hasTamilScript(raw)) return
       const key = normalizeBookKey(raw)
       if (!key) return
       const uniq = `${b.id}|${key}`
       if (seen.has(uniq)) return
       seen.add(uniq)
-      const phonoKey = isTamilText(key) ? tamilPhoneticSkeleton(key) : latinPhoneticSkeleton(key)
-      list.push({ bookId: b.id, key, phonoKey, raw, source })
+      const phonoKey = latinPhoneticSkeleton(key)
+      list.push({ bookId: b.id, key, phonoKey, raw, source: 'en' })
     }
-    push(b.enName, 'en')
-    push(b.enShort, 'en')
-    push(b.taName, 'ta')
-    push(b.taShort, 'ta')
+    push(b.enName)
+    push(b.enShort)
     for (const a of b.aliases) {
-      const src: 'en' | 'ta' | 'tanglish' = isTamilText(a)
-        ? 'ta'
-        : ['aathiyagamam','athiyagamam','adhiyagamam','yathiragamam','yaathiragamam','leviyaragamam',
-           'ennagamam','upagamam','ubagamam','yosuva','niyayathipathigal','rooth','samuvel',
-           'rajakkal','irajakkal','nalagamam','naalagamam','esra','negemiya','nehemiya','yobu','yopu',
-           'sangitham','sangeetham','sankeetham','neethimozhigal','neethimoligal','pirasangi','prasangi',
-           'unnathapattu','unnadappattu','esaya','yesaya','yeesaya','eremiya','yeremiya','pulambal',
-           'esekkiyel','ezekkiyel','thaniyel','daniyel','osiya','yovel','aamos','obathiya','yona',
-           'meega','meeka','nagoom','aabakook','seppaniya','aagai','sagariya','sakariya','malkiya',
-           'malgiya','matheyu','mattheyu','mathaiyu','marku','maarku','lukka','lookka','yovan',
-           'yohaan','yowaan','apposthalar','apostalar','romar','korithiyar','korinthiyar','kalathiyar',
-           'galathiyar','epesiyar','ebesiyar','pilippiyar','philippiyar','koloseyar','thesalonikkeyar',
-           'thimotheyu','theethu','pilemon','ebireyar','ebreyar','yakkobu','yakobu','pethuru','pedhuru',
-           'yutha','yoodha','velipaduthal','velipaduthina'].some((t) => a.includes(t))
-          ? 'tanglish'
-          : 'en'
-      push(a, src)
+      if (hasTamilScript(a)) continue
+      if (TANGLISH_ALIAS_FRAGMENTS.some((t) => a.includes(t))) continue
+      push(a)
     }
   }
   return list
@@ -270,37 +173,6 @@ function parseSpokenNumberSequence(tokens: string[], startIdx: number): { value:
     }
     return { value: val, consumed: used }
   }
-  // Tamil exact number word
-  if (tok in TA_NUMBERS) {
-    const val = TA_NUMBERS[tok]
-    if (val === 100) {
-      const next = tokens[startIdx + 1]
-      if (next && next in TA_NUMBERS && TA_NUMBERS[next] < 100) {
-        const sub = parseSpokenNumberSequence(tokens, startIdx + 1)
-        if (sub && sub.value < 100) return { value: val + sub.value, consumed: 1 + sub.consumed }
-        return { value: val + TA_NUMBERS[next], consumed: 2 }
-      }
-    } else if (val % 10 === 0) {
-      const next = tokens[startIdx + 1]
-      if (next && next in TA_NUMBERS && TA_NUMBERS[next] < 10) {
-        return { value: val + TA_NUMBERS[next], consumed: 2 }
-      }
-    }
-    return { value: val, consumed: 1 }
-  }
-  // Tamil prefix compound (e.g. இருபத்துமூன்று, நூற்றுபத்தொன்பது)
-  for (const [pref, base] of TA_PREFIX_TENS) {
-    if (tok.startsWith(pref) && tok.length > pref.length) {
-      const tail = tok.slice(pref.length)
-      if (tail in TA_NUMBERS) return { value: base + TA_NUMBERS[tail], consumed: 1 }
-      for (const [pref2, base2] of TA_PREFIX_TENS) {
-        if (tail.startsWith(pref2)) {
-          const tail2 = tail.slice(pref2.length)
-          if (tail2 in TA_NUMBERS) return { value: base + base2 + TA_NUMBERS[tail2], consumed: 1 }
-        }
-      }
-    }
-  }
   return null
 }
 
@@ -311,117 +183,89 @@ function matchBook(
 ): {
   bookId: number
   score: number
-  source: 'en' | 'ta' | 'tanglish'
+  source: 'en'
 } | null {
   const key = normalizeBookKey(candidateRaw)
   if (!key || key.length < 2) return null
 
-  const candidateForms = isTamilText(candidateRaw)
-    ? stripTamilCaseSuffix(candidateRaw.replace(/\s+/g, '')).map(normalizeBookKey).filter((s) => s.length >= 2)
-    : [key]
-  // Also allow suffix-stripped final word when candidate contains a leading ordinal ("1 கொரிந்தியரில்")
-  if (isTamilText(candidateRaw) && candidateRaw.includes(' ')) {
-    const parts = candidateRaw.trim().split(/\s+/)
-    const last = parts[parts.length - 1]
-    for (const stem of stripTamilCaseSuffix(last)) {
-      const joined = normalizeBookKey([...parts.slice(0, -1), stem].join(' '))
-      if (joined.length >= 2 && !candidateForms.includes(joined)) candidateForms.push(joined)
-    }
-  }
-
   if (customAliases) {
     for (const [alias, id] of Object.entries(customAliases)) {
       const aKey = normalizeBookKey(alias)
-      const aPhono = isTamilText(alias) ? tamilPhoneticSkeleton(alias) : latinPhoneticSkeleton(alias)
-      for (const form of candidateForms) {
-        if (aKey === form) {
-          return { bookId: id, score: 1.0, source: isTamilText(alias) ? 'ta' : 'en' }
-        }
-        const fPhono = isTamilText(form) ? tamilPhoneticSkeleton(form) : latinPhoneticSkeleton(form)
-        if (aPhono.length >= 3 && aPhono === fPhono) {
-          return { bookId: id, score: 0.96, source: isTamilText(alias) ? 'ta' : 'en' }
-        }
+      if (aKey === key) {
+        return { bookId: id, score: 1.0, source: 'en' }
+      }
+      const aPhono = latinPhoneticSkeleton(alias)
+      const fPhono = latinPhoneticSkeleton(key)
+      if (aPhono.length >= 3 && aPhono === fPhono) {
+        return { bookId: id, score: 0.96, source: 'en' }
       }
     }
   }
 
-  // 1. Exact alias match (including Tamil case-suffix stems)
-  for (const form of candidateForms) {
-    for (const a of BOOK_ALIASES) {
-      if (a.key === form) {
-        return { bookId: a.bookId, score: form === key ? 1.0 : 0.96, source: a.source }
-      }
+  // 1. Exact alias match
+  for (const a of BOOK_ALIASES) {
+    if (a.key === key) {
+      return { bookId: a.bookId, score: 1.0, source: 'en' }
     }
   }
 
-  // 2. Exact phonetic skeleton match (handles "மத்தேஉ", "பிலிபியர்", "கொலோசியர்", "phillipians", "revalation")
-  for (const form of candidateForms) {
-    const isTa = isTamilText(form)
-    const phono = isTa ? tamilPhoneticSkeleton(form) : latinPhoneticSkeleton(form)
-    if (phono.length < 3) continue
+  // 2. Exact phonetic skeleton match (handles "phillipians", "revalation", "matthre")
+  const phono = latinPhoneticSkeleton(key)
+  if (phono.length >= 3) {
+    const kLead = /^\d/.exec(key)?.[0] ?? ''
     for (const a of BOOK_ALIASES) {
-      if (isTa !== isTamilText(a.key)) continue
       if (a.phonoKey === phono) {
-        // Avoid matching different numbered books (1 John vs 2 John)
-        const kLead = /^\d/.exec(form)?.[0] ?? ''
         const aLead = /^\d/.exec(a.key)?.[0] ?? ''
         if (kLead !== aLead) continue
-        return { bookId: a.bookId, score: 0.94, source: a.source }
+        return { bookId: a.bookId, score: 0.94, source: 'en' }
       }
     }
   }
 
   // 3. Prefix match (length >= 3)
-  for (const form of candidateForms) {
-    if (form.length < 3) continue
+  if (key.length >= 3) {
     let bestPref: AliasEntry | null = null
     for (const a of BOOK_ALIASES) {
-      if (isTamilText(form) !== isTamilText(a.key)) continue
-      if (a.key.startsWith(form) && (!bestPref || a.key.length < bestPref.key.length)) {
+      if (a.key.startsWith(key) && (!bestPref || a.key.length < bestPref.key.length)) {
         bestPref = a
       }
     }
     if (bestPref) {
-      const ratio = form.length / bestPref.key.length
+      const ratio = key.length / bestPref.key.length
       if (ratio >= 0.45) {
-        return { bookId: bestPref.bookId, score: 0.78 + ratio * 0.16, source: bestPref.source }
+        return { bookId: bestPref.bookId, score: 0.78 + ratio * 0.16, source: 'en' }
       }
     }
   }
 
-  // 4. Phonetic & raw Levenshtein fuzzy match (catches mispronunciations and short 3-char Tamil stems with cues)
+  // 4. Phonetic & raw Levenshtein fuzzy match
   const minFuzzyLen = allowShortFuzzy ? 3 : 4
-  let best: { bookId: number; score: number; source: 'en' | 'ta' | 'tanglish' } | null = null
-  for (const form of candidateForms) {
-    if (form.length < minFuzzyLen || /\d/.test(form.slice(1))) continue
-    const isTa = isTamilText(form)
-    const phono = isTa ? tamilPhoneticSkeleton(form) : latinPhoneticSkeleton(form)
-    const kLead = /^\d/.exec(form)?.[0] ?? ''
-    for (const a of BOOK_ALIASES) {
-      if (a.key.length < minFuzzyLen) continue
-      if (isTa !== isTamilText(a.key)) continue
-      const aLead = /^\d/.exec(a.key)?.[0] ?? ''
-      if (kLead !== aLead) continue
+  if (key.length < minFuzzyLen || /\d/.test(key.slice(1))) return null
+  const kLead = /^\d/.exec(key)?.[0] ?? ''
+  let best: { bookId: number; score: number; source: 'en' } | null = null
+  for (const a of BOOK_ALIASES) {
+    if (a.key.length < minFuzzyLen) continue
+    const aLead = /^\d/.exec(a.key)?.[0] ?? ''
+    if (kLead !== aLead) continue
 
-      const rawMax = Math.max(a.key.length, form.length)
-      const rawSim = Math.abs(a.key.length - form.length) <= 3
-        ? 1 - levenshtein(form, a.key) / rawMax
-        : 0
+    const rawMax = Math.max(a.key.length, key.length)
+    const rawSim = Math.abs(a.key.length - key.length) <= 3
+      ? 1 - levenshtein(key, a.key) / rawMax
+      : 0
 
-      let phonoSim = 0
-      if (phono.length >= 3 && a.phonoKey.length >= 3 && Math.abs(a.phonoKey.length - phono.length) <= 3) {
-        const pMax = Math.max(a.phonoKey.length, phono.length)
-        phonoSim = 1 - levenshtein(phono, a.phonoKey) / pMax
-      }
+    let phonoSim = 0
+    if (phono.length >= 3 && a.phonoKey.length >= 3 && Math.abs(a.phonoKey.length - phono.length) <= 3) {
+      const pMax = Math.max(a.phonoKey.length, phono.length)
+      phonoSim = 1 - levenshtein(phono, a.phonoKey) / pMax
+    }
 
-      const sim = Math.max(rawSim, phonoSim)
-      const maxLen = Math.max(rawMax, a.phonoKey.length, phono.length)
-      const threshold = isTa ? (maxLen <= 5 ? 0.67 : 0.62) : (maxLen <= 5 ? 0.72 : 0.65)
-      if (sim >= threshold) {
-        const weighted = sim * (phonoSim >= rawSim ? 0.93 : 0.94)
-        if (!best || weighted > best.score) {
-          best = { bookId: a.bookId, score: weighted, source: a.source }
-        }
+    const sim = Math.max(rawSim, phonoSim)
+    const maxLen = Math.max(rawMax, a.phonoKey.length, phono.length)
+    const threshold = maxLen <= 5 ? 0.72 : 0.65
+    if (sim >= threshold) {
+      const weighted = sim * (phonoSim >= rawSim ? 0.93 : 0.94)
+      if (!best || weighted > best.score) {
+        best = { bookId: a.bookId, score: weighted, source: 'en' }
       }
     }
   }
@@ -429,21 +273,18 @@ function matchBook(
 }
 
 function resolveBookOrdinal(tok: string): number | null {
-  if (['1','1st','first','one','i','முதலாம்','முதல்','முதலாவது','ஒன்றாம்','ஒண்ணாம்','ஒன்னாம்','ஃபர்ஸ்ட்','பஸ்ட்','பஸ்டு','mudhal','onram'].includes(tok)) return 1
-  if (['2','2nd','second','two','ii','இரண்டாம்','இரண்டாவது','ரெண்டாம்','செகண்ட்','செகண்டு','irandam','rendam'].includes(tok)) return 2
-  if (['3','3rd','third','three','iii','மூன்றாம்','மூன்றாவது','மூணாம்','தேர்ட்','தேர்டு','moondram','moonam'].includes(tok)) return 3
+  if (['1', '1st', 'first', 'one', 'i'].includes(tok)) return 1
+  if (['2', '2nd', 'second', 'two', 'ii'].includes(tok)) return 2
+  if (['3', '3rd', 'third', 'three', 'iii'].includes(tok)) return 3
   return null
 }
 
 /**
- * Parses a typed or spoken scripture reference in English, Tamil script, or Tanglish.
+ * Parses a typed or spoken English scripture reference.
  * Examples:
  *   "matthre 5:11" -> Matthew 5:11
  *   "first john chapter three verse sixteen" -> 1 John 3:16
  *   "turn with me to romans 8 28 to 31" -> Romans 8:28-31
- *   "மத்தேயு 5:11" -> Matthew 5:11
- *   "சங்கீதம் இருபத்து மூன்று ஒன்று" -> Psalms 23:1
- *   "yovan 3 16" -> John 3:16
  *   "john 316" -> John 3:16
  */
 export function parseScriptureReference(
@@ -458,7 +299,6 @@ export function parseScriptureReference(
 
   const normalized = normalizeText(raw)
   const rawTokens = normalized.split(' ').filter(Boolean)
-  // Keep meaningful tokens (preserve ':sep:' as boundary marker)
   const tokens: string[] = []
   for (const t of rawTokens) {
     if (t === ':sep:') {
@@ -466,14 +306,12 @@ export function parseScriptureReference(
       continue
     }
     if (FILLER_CUES.has(t) && !CHAPTER_CUES.has(t) && !VERSE_CUES.has(t) && !RANGE_CUES.has(t)) {
-      // Only skip fillers before we match a number or if clearly filler
       tokens.push(`~${t}`)
       continue
     }
     tokens.push(t)
   }
 
-  // Try sliding start index to find book name even inside a preacher sentence
   let bestResult: ParsedReference | null = null
   const cleanTok = (t: string) => (t.startsWith('~') ? t.slice(1) : t)
 
@@ -482,21 +320,17 @@ export function parseScriptureReference(
     if (t0 === ':' || t0 === '-' || t0.startsWith('~')) continue
     if (CHAPTER_CUES.has(t0) || VERSE_CUES.has(t0)) continue
 
-    // Try 3-word, 2-word, 1-word book candidates (including ordinal prefix conversion)
     for (const span of [3, 2, 1]) {
       if (i + span > tokens.length) continue
       const slice = tokens.slice(i, i + span)
       if (slice.some((s) => s === ':' || s === '-')) continue
       const words = slice.map(cleanTok)
-      // Reject any numeric token inside book candidate after index 0 (prevents "matthew 99" matching "matthew")
       if (words.slice(1).some((w) => /^\d+$/.test(w))) continue
-      // Normalize leading ordinal word ("first john" -> "1 john", "i corinthians" -> "1 corinthians")
       const ord = resolveBookOrdinal(words[0])
       if (words.length >= 2 && ord === null && /^\d+$/.test(words[0])) continue
       const candidateParts = ord && words.length >= 2 ? [String(ord), ...words.slice(1)] : words
       const candidateStr = candidateParts.join(' ')
 
-      // Avoid matching bare number as book
       if (/^\d+$/.test(candidateStr)) continue
       const hasCueInUtterance = tokens.some((tk) => {
         const c = cleanTok(tk)
@@ -508,10 +342,9 @@ export function parseScriptureReference(
       const book = getBookById(bookHit.bookId)
       if (!book) continue
 
-      // Now parse numbers after book span
       let cursor = i + span
       let hasExplicitCue = false
-      const nums: Array<{ value: number; isRangeStart?: boolean }> = []
+      const nums: Array<{ value: number }> = []
       let expectingRangeEnd = false
       let endVerse: number | undefined
 
@@ -546,7 +379,6 @@ export function parseScriptureReference(
           nums.push({ value: parsedNum.value })
           cursor += parsedNum.consumed
         } else {
-          // Stop if another word breaks the reference sequence after we already have chapter
           if (nums.length >= 1) break
           cursor++
         }
@@ -576,7 +408,7 @@ export function parseScriptureReference(
         if (!fixed) continue
       }
 
-      // Single-chapter books ("Jude 5" -> Jude 1:5, "Jude 5 to 8" -> Jude 1:5-8, "Obadiah 4" -> Obadiah 1:4)
+      // Single-chapter books ("Jude 5" -> Jude 1:5, "Jude 5 to 8" -> Jude 1:5-8)
       if (book.chapterCounts.length === 1) {
         if (nums.length === 1 && chapter > 1 && isValidRef(book.id, 1, chapter)) {
           verse = chapter
@@ -588,7 +420,6 @@ export function parseScriptureReference(
         }
       }
 
-      // Validate range or single verse against versification table
       if (!isValidRef(book.id, chapter, verse, resolvedEnd)) {
         if (resolvedEnd !== undefined && isValidRef(book.id, chapter, verse)) {
           resolvedEnd = undefined
@@ -628,13 +459,13 @@ export function parseScriptureReference(
 export function extractBookCandidate(
   input: string,
   customAliases?: Record<string, number>
-): { bookId: number; score: number; matchedText: string; source: 'en' | 'ta' | 'tanglish' } | null {
+): { bookId: number; score: number; matchedText: string; source: 'en' } | null {
   const raw = input.trim()
   if (!raw) return null
   const normalized = normalizeText(raw)
   const rawTokens = normalized.split(' ').filter((t) => t && t !== ':sep:')
   const tokens = rawTokens.filter((t) => !FILLER_CUES.has(t) && !CHAPTER_CUES.has(t) && !VERSE_CUES.has(t) && !RANGE_CUES.has(t) && t !== '-')
-  let best: { bookId: number; score: number; matchedText: string; source: 'en' | 'ta' | 'tanglish' } | null = null
+  let best: { bookId: number; score: number; matchedText: string; source: 'en' } | null = null
   for (let i = 0; i < tokens.length; i++) {
     for (const span of [3, 2, 1]) {
       if (i + span > tokens.length) continue
@@ -699,16 +530,15 @@ export function extractNumberSequence(input: string): {
 }
 
 /**
- * Fuses a valid scripture reference when one engine captured the book name cleanly
- * (e.g. Indic-Transcribe-Core got "கொரிந்தியர்") and another captured the digits
- * (e.g. Whisper got "two chapter thirteen verse four").
+ * Fuses a valid scripture reference when one transcript candidate captured the book name
+ * and another captured the chapter/verse digits.
  */
 export function fuseCrossEngineCandidates(
   candidates: Array<{ text: string; confidence?: number; engine: string }>,
   customAliases?: Record<string, number>
 ): (ParsedReference & { engine: string }) | null {
   if (candidates.length < 2) return null
-  let bestBook: { bookId: number; score: number; matchedText: string; source: 'en' | 'ta' | 'tanglish'; conf: number } | null = null
+  let bestBook: { bookId: number; score: number; matchedText: string; source: 'en'; conf: number } | null = null
   let bestNums: { nums: number[]; hasExplicitCue: boolean; conf: number } | null = null
 
   for (const c of candidates) {
@@ -752,8 +582,8 @@ export function fuseCrossEngineCandidates(
 }
 
 /**
- * Arbitrates parallel transcripts (e.g. Indic-Transcribe-Core + Tamil-ASR-Qwen3 + Whisper-Large-v3-Turbo)
- * and picks the highest-confidence valid scripture reference (falling back to cross-engine slot fusion).
+ * Picks the highest-confidence valid English scripture reference from transcript candidates
+ * (falling back to slot fusion when split across candidates).
  */
 export function arbitrateTranscripts(
   candidates: Array<{ text: string; confidence?: number; engine: string }>,

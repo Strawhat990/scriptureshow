@@ -85,7 +85,7 @@ describe('BibleDatabase hardening', () => {
     db.close()
   }, 15000)
 
-  it('finds mispronounced Tamil and English quotes via searchQuoteFallback across multiple versions', async () => {
+  it('finds mispronounced English quotes via searchQuoteFallback', async () => {
     const dir = makeTmpDir()
     const db = new BibleDatabase(dir)
     await db.init()
@@ -96,35 +96,22 @@ describe('BibleDatabase hardening', () => {
       copyright: 'PD',
       source: 'test',
       lastUpdate: '2026-01-01',
-      hasOT: false,
+      hasOT: true,
       hasNT: true,
       hasApocrypha: false,
       hasWordsOfChrist: false,
       protected: false,
       verseMapping: 'KJV'
     }
-    const taFile = path.join(dir, 'ta.json')
     const enFile = path.join(dir, 'en.json')
-    fs.writeFileSync(taFile, JSON.stringify({
-      meta: { ...baseMeta, id: 'TA_TEST', shortName: 'TA', fullName: 'Tamil Test', language: 'ta' },
-      books: [{ id: 43, name: 'John', abbrev: 'Jn', chapters: [[], [], Array.from({ length: 16 }, (_, i) => i === 15 ? 'தேவன் தம்முடைய ஒரேபேறான குமாரனை விசுவாசிக்கிறவன் எவனோ அவன் கெட்டுப்போகாமல்' : `வ ${i + 1}`)] }]
-    }), 'utf8')
     fs.writeFileSync(enFile, JSON.stringify({
       meta: { ...baseMeta, id: 'EN_TEST', shortName: 'EN', fullName: 'English Test', language: 'en' },
       books: [{ id: 19, name: 'Psalms', abbrev: 'Ps', chapters: Array.from({ length: 23 }, (_, ci) => ci === 22 ? ['The Lord is my shepherd I shall not want'] : ['v1']) }]
     }), 'utf8')
-    db.importFile(taFile)
     db.importFile(enFile)
 
-    // Deliberately mispronounced Tamil word ("குமாரணை" instead of "குமாரனை") + extra wrong word
-    const taHits = db.searchQuoteFallback('தேவன் ஒரேபேறான குமாரணை ஜாங்கிரி', ['EN_TEST', 'TA_TEST'], 3)
-    expect(taHits.length).toBeGreaterThan(0)
-    expect(taHits[0].book).toBe(43)
-    expect(taHits[0].chapter).toBe(3)
-    expect(taHits[0].verse).toBe(16)
-
     // English quote with 1 wrong word still hits Psalm 23:1
-    const enHits = db.searchQuoteFallback('Lord shepherd banana', ['TA_TEST', 'EN_TEST'], 3)
+    const enHits = db.searchQuoteFallback('Lord shepherd banana', ['EN_TEST'], 3)
     expect(enHits.length).toBeGreaterThan(0)
     expect(enHits[0].book).toBe(19)
     expect(enHits[0].chapter).toBe(23)

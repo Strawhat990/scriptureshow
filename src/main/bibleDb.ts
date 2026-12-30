@@ -5,7 +5,7 @@ import MiniSearch from 'minisearch'
 import { app } from 'electron'
 import type { BibleMeta, SearchOptions, SearchRange, SearchResponse, SearchResult, VerseDbEntry, VerseRecord } from '@shared/types'
 import { BIBLE_BOOKS } from '@shared/books'
-import { ENGLISH_QUOTE_STOPWORDS, hasTamilScript, TAMIL_QUOTE_STOPWORDS, tamilPhoneticSkeleton } from '@shared/tamilPhonetics'
+import { ENGLISH_QUOTE_STOPWORDS } from '@shared/englishPhonetics'
 import { importBibleFromFile, type NormalizedBible } from './importers/bibleFormats'
 import { importLegacyBib, importLegacyVdb } from './importers/legacyJet'
 
@@ -422,24 +422,19 @@ export class BibleDatabase {
   }
 
   /**
-   * Mispronunciation-tolerant quote fallback across active + loaded Tamil/English versions.
-   * Uses weighted OR matching + Tamil phonetic token overlap so 1-2 mispronounced words still surface the verse.
+   * Mispronunciation-tolerant English quote fallback across active + loaded English versions.
+   * Uses weighted OR fuzzy matching so 1-2 mispronounced words still surface the verse.
    */
   public searchQuoteFallback(query: string, versions: string[], limit = 3): SearchResult[] {
     const raw = query.trim()
     if (!raw) return []
-    const isTa = hasTamilScript(raw)
     const tokens = raw
       .split(/[^\p{L}\p{M}\p{N}]+/u)
       .map((t) => stripDiacritics(t))
-      .filter((t) => t.length >= (isTa ? 2 : 3))
-      .filter((t) => !(isTa ? TAMIL_QUOTE_STOPWORDS.has(t) : ENGLISH_QUOTE_STOPWORDS.has(t)))
+      .filter((t) => t.length >= 3)
+      .filter((t) => !ENGLISH_QUOTE_STOPWORDS.has(t))
       .slice(0, 12)
     if (tokens.length < 2) return []
-
-    const queryPhono = isTa
-      ? tokens.map((t) => tamilPhoneticSkeleton(t)).filter((s) => s.length >= 2)
-      : []
 
     const uniqueVersions = [...new Set(versions.filter((v) => v && this.metas.has(v)))]
     if (!uniqueVersions.length) return []
@@ -458,16 +453,7 @@ export class BibleDatabase {
       }).slice(0, 15)
 
       for (const h of hits) {
-        let score = h.score + activeBoost
-        if (queryPhono.length > 0) {
-          const verseText = String(h.text || '').replace(/<[^>]+>/g, '')
-          const versePhono = tamilPhoneticSkeleton(verseText)
-          let phonoHits = 0
-          for (const qp of queryPhono) {
-            if (versePhono.includes(qp)) phonoHits++
-          }
-          score += phonoHits * 2.5
-        }
+        const score = h.score + activeBoost
         const key = `${h.book}:${h.chapter}:${h.verse}`
         const prev = scored.get(key)
         if (!prev || score > prev.score) {

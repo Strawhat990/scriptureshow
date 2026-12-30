@@ -1,4 +1,4 @@
-"""English / Tanglish Specialist: Whisper Large-v3-Turbo via PyTorch cu128 (Blackwell sm_120 native!)."""
+"""English Specialist: Whisper Large-v3-Turbo via PyTorch cu128 (Blackwell sm_120 native!)."""
 from __future__ import annotations
 import os
 import numpy as np

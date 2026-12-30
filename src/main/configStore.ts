@@ -148,6 +148,18 @@ export class ConfigStore {
         }
         dirty = true
       }
+      if (rawLayoutVersion < 6) {
+        merged.uiLayoutVersion = 6
+        const validProfiles = new Set(['auto', 'whisper-turbo', 'dev-4gb', 'cpu'])
+        const legacyProfile = String(merged.voice?.profile || 'auto')
+        merged.voice = {
+          ...merged.voice,
+          profile: (validProfiles.has(legacyProfile) ? legacyProfile : 'auto') as AppConfig['voice']['profile'],
+          languageMode: 'en'
+        }
+        delete (merged.voice as unknown as Record<string, unknown>).enableConsensusVoter
+        dirty = true
+      }
       const clean = merged as unknown as Record<string, unknown>
       for (const k of ['refAddAcronym', 'refAllBooks', 'brwFontStyle', 'customTranslations']) {
         if (k in clean) { delete clean[k]; dirty = true }

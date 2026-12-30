@@ -1,11 +1,9 @@
-import fs from 'node:fs'
 import path from 'node:path'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import WebSocket from 'ws'
-import { app } from 'electron'
 import { isValidRef } from '@shared/books'
-import { arbitrateTranscripts, extractBookCandidate, extractNumberSequence, parseScriptureReference } from '@shared/refParser'
+import { arbitrateTranscripts, extractBookCandidate, extractNumberSequence } from '@shared/refParser'
 import type { ParsedReference, SearchResult, VoiceConfig, VoiceStatus } from '@shared/types'
 import type { BibleDatabase } from './bibleDb'
 import { findVoicePythonExe, getVoiceWorkerDir } from './systemCheck'
@@ -13,10 +11,10 @@ import { findVoicePythonExe, getVoiceWorkerDir } from './systemCheck'
 const ROLLING_CONTEXT_MS = 8000
 
 /**
- * Supervises the local offline Python GPU voice worker (`python/voice-worker/server.py`).
+ * Supervises the local offline Python GPU English voice worker (`python/voice-worker/server.py`).
  * - Per-timer tracked WS reconnect lifecycle (no leaked timers after stop/exit)
- * - Tiered escalation orchestration (Pass 1 fast -> Pass 2 Qwen3 TA -> Pass 3 4-bit SLM rescue -> quote fallback)
- * - 8-second rolling utterance context so paused references ("மத்தேயு ... அஞ்சு பதினொண்ணு") merge cleanly
+ * - Two-stage English orchestration (Pass 1 Whisper -> Pass 2 optional 4-bit SLM rescue -> quote fallback)
+ * - 8-second rolling utterance context so paused references ("Matthew ... five eleven") merge cleanly
  * - Live <= 70% GPU telemetry forwarding (gpuUtilPct, vramPct, gpuThrottled)
  */
 export class VoiceManager extends EventEmitter {
@@ -30,11 +28,10 @@ export class VoiceManager extends EventEmitter {
   private lastFireAt = 0
   private lastFireKey = ''
   private manualOverrideUntil = 0
-  private lastBookCtx: { bookId: number; matchedText: string; source: 'en' | 'ta' | 'tanglish'; at: number } | null = null
+  private lastBookCtx: { bookId: number; matchedText: string; source: 'en'; at: number } | null = null
   private pendingUtterance: {
     id: string
     candidates: Array<{ text: string; confidence?: number; engine: string }>
-    stage: 1 | 2 | 3
   } | null = null
   private status: VoiceStatus = {
     workerState: 'stopped',
@@ -49,7 +46,6 @@ export class VoiceManager extends EventEmitter {
     activeProfile: 'auto',
     loadedEngines: [],
     lastTranscriptEn: '',
-    lastTranscriptTa: '',
     lastMatch: null,
     quoteCandidates: [],
     vadMs: 0,
@@ -109,8 +105,7 @@ export class VoiceManager extends EventEmitter {
       path.join(workerDir, 'server.py'),
       '--port', String(this.wsPort),
       '--profile', cfg.profile,
-      '--lang', cfg.languageMode,
-      ...(cfg.enableConsensusVoter ? ['--consensus'] : []),
+      '--lang', 'en',
       ...(cfg.enableRescueSlm === false ? ['--no-rescue-slm'] : [])
     ]
     this.proc = spawn(pyExe, args, {
@@ -166,7 +161,6 @@ export class VoiceManager extends EventEmitter {
       try {
         ws.send(JSON.stringify({
           type: 'config',
-          languageMode: cfg.languageMode,
           customKeyterms: cfg.customKeyterms
         }))
         if (this.status.listening) {
@@ -233,23 +227,31 @@ export class VoiceManager extends EventEmitter {
     const q = candidates.map((c) => c.text.trim()).filter((t) => t.length >= 12).sort((a, b) => b.length - a.length)[0] || ''
     if (!q) return
     const active = this.getActiveVersion()
-    const versions = [active]
+    const versions: string[] = []
     try {
       const bibles = typeof this.bibleDb.listBibles === 'function' ? this.bibleDb.listBibles() : []
+      const activeMeta = bibles.find((b) => b.id === active)
+      const activeLang = (activeMeta?.language || '').toLowerCase()
+      if (active && (!activeMeta || activeLang.includes('en') || active === 'KJV' || active === 'WEB')) {
+        versions.push(active)
+      }
       for (const b of bibles) {
         const lang = (b.language || '').toLowerCase()
-        if (!versions.includes(b.id) && (lang.includes('ta') || lang.includes('en') || b.id === 'KJV' || b.id === 'WEB')) {
+        if (!versions.includes(b.id) && (lang.includes('en') || b.id === 'KJV' || b.id === 'WEB')) {
           versions.push(b.id)
         }
       }
-    } catch {}
+    } catch {
+      if (active) versions.push(active)
+    }
+    if (!versions.length && active) versions.push(active)
     const queryShort = q.split(/\s+/).slice(0, 12).join(' ')
     if (typeof this.bibleDb.searchQuoteFallback === 'function') {
       this.status.quoteCandidates = this.bibleDb.searchQuoteFallback(queryShort, versions, 3)
     } else {
       const hits = this.bibleDb.search({
         query: queryShort,
-        version: active,
+        version: versions[0] || active,
         range: 'ALL',
         wholeWords: false,
         accentSensitive: false,
@@ -356,7 +358,7 @@ export class VoiceManager extends EventEmitter {
             ref: { book: res.book, chapter: res.chapter, verse: res.verse, ...(endV ? { endVerse: endV } : {}) },
             confidence: conf,
             matchedBookText: String(msg.rawText || ''),
-            source: 'ta',
+            source: 'en',
             hasExplicitCue: false,
             raw: String(msg.rawText || ''),
             engine: 'slm-rescue'
@@ -375,35 +377,16 @@ export class VoiceManager extends EventEmitter {
     if (msg.type === 'transcript') {
       const t0 = performance.now()
       const enText = String(msg.textEn || '')
-      const taText = String(msg.textTa || '')
-      const taAltText = String(msg.textTaAlt || '')
-      const extraText = String(msg.textExtra || '')
       const confEn = Number(msg.confEn ?? 0.9)
-      const confTa = Number(msg.confTa ?? 0.9)
-      const confTaAlt = Number(msg.confTaAlt ?? 0.9)
       const isFinal = Boolean(msg.isFinal)
-      const pass = Number(msg.pass ?? 1)
       const uid = String(msg.utteranceId || '')
 
       if (enText) this.status.lastTranscriptEn = enText
-      if (taText || taAltText) this.status.lastTranscriptTa = taText || taAltText
       this.status.vadMs = Number(msg.vadMs || 0)
       this.status.asrMs = Number(msg.asrMs || 0)
 
       const candidates: Array<{ text: string; confidence?: number; engine: string }> = []
-      if (taText) candidates.push({ text: taText, confidence: confTa, engine: String(msg.taEngine || 'tamil-specialist') })
-      if (taAltText) candidates.push({ text: taAltText, confidence: confTaAlt, engine: 'tamil-qwen3' })
       if (enText) candidates.push({ text: enText, confidence: confEn, engine: 'whisper-turbo' })
-      if (extraText) candidates.push({ text: extraText, confidence: Number(msg.confExtra ?? 0.85), engine: 'indic-conformer' })
-
-      // Merge with Pass 1 candidates when Pass 2 arrives for the same utterance
-      if (pass === 2 && uid && this.pendingUtterance?.id === uid) {
-        for (const prev of this.pendingUtterance.candidates) {
-          if (!candidates.some((c) => c.engine === prev.engine && c.text === prev.text)) {
-            candidates.push(prev)
-          }
-        }
-      }
 
       const cfg = this.getConfig()
       const aliasMap = this.getAliasMap(cfg)
@@ -416,22 +399,14 @@ export class VoiceManager extends EventEmitter {
       if (matched && matched.confidence >= cfg.confidenceThreshold) {
         this.pendingUtterance = null
         this.tryEmitMatch(matched, isFinal, cfg)
-        // Only escalate on final if confidence is moderate (<0.78) and we haven't escalated yet
-        if (isFinal && pass === 1 && matched.confidence < 0.78 && uid && this.status.loadedEngines.includes('tamil')) {
-          this.pendingUtterance = { id: uid, candidates, stage: 2 }
-          this.sendWorkerJson({ type: 'escalate_ta', utteranceId: uid })
-        }
       } else if (isFinal) {
-        const canEscalateTa = pass === 1 && uid && this.status.loadedEngines.includes('tamil')
         const canRescueSlm = uid && cfg.enableRescueSlm !== false && this.status.loadedEngines.includes('slm')
-        if (canEscalateTa && this.sendWorkerJson({ type: 'escalate_ta', utteranceId: uid })) {
-          this.pendingUtterance = { id: uid, candidates, stage: 2 }
-        } else if (canRescueSlm && this.sendWorkerJson({
+        if (canRescueSlm && this.sendWorkerJson({
           type: 'rescue_slm',
           utteranceId: uid,
           candidates: candidates.map((c) => c.text).filter(Boolean)
         })) {
-          this.pendingUtterance = { id: uid, candidates, stage: 3 }
+          this.pendingUtterance = { id: uid, candidates }
         } else {
           this.pendingUtterance = null
           this.runQuoteFallback(candidates, cfg)
@@ -475,7 +450,6 @@ export class VoiceManager extends EventEmitter {
       try {
         this.ws.send(JSON.stringify({
           type: 'config',
-          languageMode: cfg.languageMode,
           customKeyterms: cfg.customKeyterms
         }))
       } catch {}
@@ -485,10 +459,8 @@ export class VoiceManager extends EventEmitter {
   public testTranscript(text: string): void {
     this.handleWorkerMsg({
       type: 'transcript',
-      textEn: /[\u0B80-\u0BFF]/.test(text) ? '' : text,
-      textTa: /[\u0B80-\u0BFF]/.test(text) ? text : '',
+      textEn: text,
       confEn: 0.95,
-      confTa: 0.95,
       isFinal: true,
       vadMs: 0,
       asrMs: 0

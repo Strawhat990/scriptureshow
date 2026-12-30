@@ -154,8 +154,8 @@ describe('Full end-to-end audit fixes — hex validation, .thm roundtrip & refPa
     expect(parsed.wocStyle.color).toBe(lt.wocStyle.color)
   })
 
-  it('refParser handles Tamil Psalms 119, hyphenated tens, and single-chapter ranges', () => {
-    const ps119 = parseScriptureReference('சங்கீதம் நூற்று பத்தொன்பது 105')
+  it('refParser handles English Psalms 119, hyphenated tens, and single-chapter ranges', () => {
+    const ps119 = parseScriptureReference('Psalms one hundred nineteen 105')
     expect(ps119?.ref).toMatchObject({ book: 19, chapter: 119, verse: 105 })
 
     const rom28 = parseScriptureReference('Romans eight twenty-eight')
