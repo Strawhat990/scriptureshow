@@ -592,7 +592,7 @@ export function App(): React.JSX.Element {
             </div>
           )}
 
-          {/* Column 3: Monitor + Options (incl. Themes, Configure, AutoPlay, Voice) */}
+          {/* Column 3: Monitor + Options (incl. Themes, Configure, Display, Preferences, Bibles, AutoPlay) */}
           {showCol3 && (
             <div className="bs-col">
               {config.panels.mon.visible && (

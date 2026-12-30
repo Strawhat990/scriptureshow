@@ -29,8 +29,8 @@ import { SlideCanvas, textStyleCss } from '../SlideCanvas'
 import { ConfirmModal, PromptModal } from '../PromptModal'
 import { AutoPlayPanel } from './AutoPlayPanel'
 
-export type OptionsTabId = 'themes' | 'configure' | 'preferences' | 'bibles' | 'autoplay'
-export type ConfigureSubTabId = 'background' | 'layout' | 'text' | 'aspect' | 'copyright' | 'transitions' | 'display'
+export type OptionsTabId = 'themes' | 'configure' | 'display' | 'preferences' | 'bibles' | 'autoplay'
+export type ConfigureSubTabId = 'background' | 'layout' | 'text' | 'aspect' | 'copyright' | 'transitions'
 
 interface Props {
   tab: OptionsTabId
@@ -57,6 +57,7 @@ interface Props {
 const TOP_TABS: Array<[OptionsTabId, string]> = [
   ['themes', 'Themes'],
   ['configure', 'Configure'],
+  ['display', 'Display'],
   ['preferences', 'Preferences'],
   ['bibles', 'Bibles'],
   ['autoplay', 'AutoPlay']
@@ -68,8 +69,7 @@ const CONFIGURE_SUBTABS: Array<[ConfigureSubTabId, string]> = [
   ['text', 'Text'],
   ['aspect', 'Aspect'],
   ['copyright', 'Copyright'],
-  ['transitions', 'Transitions'],
-  ['display', 'Display']
+  ['transitions', 'Transitions']
 ]
 
 const TRANSITIONS: TransitionEffect[] = [
@@ -1467,8 +1467,8 @@ export function OptionsPanel({
           </div>
         )}
 
-        {/* 2. CONFIGURE → DISPLAY (fixed left-aligned checkboxes, Display 1 wording, clean NDI chips) */}
-        {tab === 'configure' && subTab === 'display' && (() => {
+        {/* 3. DISPLAY (standalone top-level tab for Display 1–4, Window, NDI 6, Data XML + PNG & OBS) */}
+        {tab === 'display' && (() => {
           const d = config.displays[selectedDispIdx]
           const resolved = resolveTargetDisplay(d, screens)
           const targetScreen = resolved.display
