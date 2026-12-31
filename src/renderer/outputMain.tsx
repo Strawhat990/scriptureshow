@@ -1,20 +1,44 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { SlidePayload } from '@shared/types'
 import { SlideCanvas } from './components/SlideCanvas'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import './styles/output.css'
 
 function OutputApp(): React.JSX.Element {
   const [slide, setSlide] = useState<SlidePayload | null>(null)
   const [ndiFrame, setNdiFrame] = useState<string | null>(null)
   const [showHint, setShowHint] = useState(false)
+  const outputReadySentRef = useRef(false)
 
   const params = new URLSearchParams(window.location.search)
   const displayId = Number(params.get('display') || '1')
   const onPrimary = params.get('onPrimary') === '1'
+  const isOffscreen = params.get('offscreen') === '1'
+  const isCapture = params.get('capture') === '1'
 
   useEffect(() => {
-    const off1 = window.outputBridge.onSlide((s) => setSlide(s))
+    const applySlide = (next: SlidePayload | null) => {
+      if (!next) return
+      setSlide((prev) => {
+        if (
+          prev?.seq !== undefined &&
+          next.seq !== undefined &&
+          next.seq !== Number.MAX_SAFE_INTEGER &&
+          next.seq <= prev.seq
+        ) {
+          return prev
+        }
+        return next
+      })
+    }
+
+    // Attach listener FIRST, then pull current slide so initial slide can never be dropped
+    // if did-finish-load fired before React 19 mounted useEffect.
+    const off1 = window.outputBridge.onSlide(applySlide)
+    if (!isCapture) {
+      void window.outputBridge.getInitialSlide(displayId, isOffscreen).then(applySlide).catch(() => {})
+    }
     const off2 = window.outputBridge.onNdiFrame((msg) => {
       const m = msg as { id?: string; jpegBase64?: string }
       if (m.id === 'bg' && m.jpegBase64) setNdiFrame(`data:image/jpeg;base64,${m.jpegBase64}`)
@@ -35,7 +59,7 @@ function OutputApp(): React.JSX.Element {
     window.addEventListener('keydown', onKey)
 
     let timer: number | undefined
-    if (onPrimary) {
+    if (onPrimary && !isOffscreen) {
       setShowHint(true)
       timer = window.setTimeout(() => setShowHint(false), 3800)
     }
@@ -47,14 +71,50 @@ function OutputApp(): React.JSX.Element {
       window.removeEventListener('keydown', onKey)
       if (timer) window.clearTimeout(timer)
     }
-  }, [displayId, onPrimary])
+  }, [displayId, onPrimary, isOffscreen, isCapture])
+
+  useEffect(() => {
+    if (!slide || isCapture) return
+    let alive = true
+    let raf1 = 0
+    let raf2 = 0
+    const notifyAfterPaint = () => {
+      if (!alive) return
+      raf1 = requestAnimationFrame(() => {
+        if (!alive) return
+        raf2 = requestAnimationFrame(() => {
+          if (!alive) return
+          window.outputBridge.notifySlidePainted(displayId, slide.seq)
+          if (!isOffscreen && slide.visible && !outputReadySentRef.current) {
+            outputReadySentRef.current = true
+            window.outputBridge.notifyOutputReady(displayId, slide.seq)
+          }
+        })
+      })
+    }
+
+    if (document.fonts && document.fonts.ready) {
+      const cap = new Promise<void>((resolve) => window.setTimeout(resolve, 250))
+      void Promise.race([document.fonts.ready.then(() => undefined), cap]).then(notifyAfterPaint)
+    } else {
+      notifyAfterPaint()
+    }
+
+    return () => {
+      alive = false
+      if (raf1) cancelAnimationFrame(raf1)
+      if (raf2) cancelAnimationFrame(raf2)
+    }
+  }, [slide?.seq, slide?.timestamp, slide?.visible, displayId, isOffscreen, isCapture])
 
   return (
     <div
       style={{ width: '100vw', height: '100vh', background: 'transparent', position: 'relative' }}
       onDoubleClick={() => void window.outputBridge.closeOutputWindow(displayId)}
     >
-      {slide && <SlideCanvas slide={slide} ndiFrameDataUrl={ndiFrame} />}
+      <ErrorBoundary label={`Display ${displayId}`}>
+        {slide && <SlideCanvas slide={slide} ndiFrameDataUrl={ndiFrame} />}
+      </ErrorBoundary>
       {showHint && (
         <div
           style={{

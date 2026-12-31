@@ -303,7 +303,7 @@ function VerseStackAutoFit({
   )
 
   const sigKey = useMemo(
-    () => renderedContents.map((c) => `${c.key}=${c.fullText.length}:${c.fullText.slice(0, 12)}`).join('|'),
+    () => renderedContents.map((c) => `${c.key}=${c.fullText}`).join('|'),
     [renderedContents]
   )
 
@@ -546,14 +546,24 @@ export function SlideCanvas({ slide, editableLayout, onChangeBoxes, ndiFrameData
     }
   }, [scaleToFit, canvasW, canvasH])
 
+  const animKey = slide.seq ?? slide.timestamp
   useEffect(() => {
-    if (slide.transitionEffect && slide.transitionEffect !== 'None') {
-      setAnimClass('entering')
-      const t = requestAnimationFrame(() => setAnimClass('entered'))
-      return () => cancelAnimationFrame(t)
+    if (slide.isPreview || !slide.visible || !slide.transitionEffect || slide.transitionEffect === 'None') {
+      setAnimClass('entered')
+      return
     }
-    setAnimClass('entered')
-  }, [slide.timestamp, slide.transitionEffect])
+    setAnimClass('entering')
+    let raf2 = 0
+    const raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => setAnimClass('entered'))
+    })
+    const safety = window.setTimeout(() => setAnimClass('entered'), 60)
+    return () => {
+      cancelAnimationFrame(raf1)
+      if (raf2) cancelAnimationFrame(raf2)
+      window.clearTimeout(safety)
+    }
+  }, [animKey, slide.visible, slide.isPreview, slide.transitionEffect])
 
   // Drag/resize uses local draft state during mousemove; commits once on mouseup (zero IPC/disk thrash)
   useEffect(() => {
@@ -656,8 +666,9 @@ export function SlideCanvas({ slide, editableLayout, onChangeBoxes, ndiFrameData
           overflow: 'hidden',
           border: th.bgBorderThick > 0 ? `${Number((th.bgBorderThick * resScale).toFixed(2))}px solid ${argbToCss(th.bgBorderColor)}` : undefined,
           borderRadius: th.bgBorderRadius > 0 ? `${Math.round(th.bgBorderRadius * resScale)}px` : undefined,
-          opacity: hidden ? 0 : animClass === 'entering' && slide.transitionEffect !== 'None' ? 0.15 : 1,
-          transition: `opacity ${dur}s ease, transform ${dur}s ease, filter ${dur}s ease`,
+          // Never dip the background layer toward black during verse advances; only hide when !visible.
+          opacity: hidden ? 0 : 1,
+          transition: `opacity ${dur}s ease`,
           flexShrink: 0
         }}
       >
@@ -760,7 +771,17 @@ export function SlideCanvas({ slide, editableLayout, onChangeBoxes, ndiFrameData
 
         {/* Text Layer */}
         {!slide.blankOnly && (
-          <div style={{ position: 'absolute', inset: 0, transform: trTransform, filter: trFilter, clipPath: trClipPath, transition: `transform ${dur}s ease, filter ${dur}s ease, clip-path ${dur}s ease` }}>
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              opacity: animClass === 'entering' && slide.transitionEffect === 'Fade' ? 0.2 : 1,
+              transform: trTransform,
+              filter: trFilter,
+              clipPath: trClipPath,
+              transition: `opacity ${dur}s ease, transform ${dur}s ease, filter ${dur}s ease, clip-path ${dur}s ease`
+            }}
+          >
             {/* Top Reference Header */}
             {(slide.referenceText || editableLayout) && (
               <div

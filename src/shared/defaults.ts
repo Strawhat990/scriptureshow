@@ -565,6 +565,13 @@ export function sanitizeThemeForDisk(theme: ThemeConfig): ThemeConfig {
   return clean
 }
 
+export function argbToOpaqueHex(hex: string | undefined, fallback = '#000000'): string {
+  const clean = (hex || '').trim().replace(/^#/, '')
+  if (clean.length === 8) return `#${clean.slice(2, 8).toUpperCase()}`
+  if (clean.length === 6) return `#${clean.toUpperCase()}`
+  return fallback
+}
+
 /**
  * Converts BibleShow #AARRGGBB color string to standard CSS rgba(...) string.
  */

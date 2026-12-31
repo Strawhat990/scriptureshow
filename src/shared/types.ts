@@ -482,6 +482,7 @@ export interface SlidePayload {
   isPreview?: boolean
   canvasWidth?: number
   canvasHeight?: number
+  seq?: number
   timestamp: number
 }
 

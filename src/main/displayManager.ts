@@ -14,7 +14,7 @@ import type {
   VerseRef
 } from '@shared/types'
 import { formatRefLabel } from '@shared/books'
-import { isThemeBackgroundOpaque } from '@shared/defaults'
+import { argbToOpaqueHex, isThemeBackgroundOpaque } from '@shared/defaults'
 import { buildScreenInfo, computeCanvasSize, resolveTargetDisplay } from '@shared/displayUtils'
 import { applyTextForm, formatReferenceHeader, joinVersesText, splitScriptureParts } from '@shared/textFormatter'
 import type { ConfigStore } from './configStore'
@@ -52,6 +52,12 @@ export class DisplayManager {
   private readonly lastNdiPaintAt = new Map<number, number>()
   private readonly lastDataPngAt = new Map<number, number>()
   private readonly displayOpacityCache = new Map<number, boolean>()
+  private readonly displayWindowTargets = new Map<number, { bounds: { x: number; y: number; width: number; height: number }; onPrimary: boolean }>()
+  private readonly pendingRevealTimers = new Map<number, NodeJS.Timeout>()
+  private readonly revealedDisplayIds = new Set<number>()
+  private readonly pendingOffscreenInvalidateTimers = new Map<number, NodeJS.Timeout>()
+  private readonly pendingDataPngTimers = new Map<number, NodeJS.Timeout>()
+  private slideSeq = 0
   private isShuttingDown = false
   private showCopyrightUntil = 0
   private latestSlides!: Record<1 | 2 | 3 | 4, SlidePayload>
@@ -275,6 +281,7 @@ export class DisplayManager {
       isPreview: Boolean(opts?.isPreview),
       canvasWidth: canvasSize.width,
       canvasHeight: canvasSize.height,
+      seq: this.slideSeq,
       timestamp: Date.now()
     }
   }
@@ -292,6 +299,7 @@ export class DisplayManager {
    * Resolves Mirror1..4 safely with cycle detection so circular mirrors never stall/corrupt.
    */
   private buildAllSlides(stage: 'start' | 'advance' | 'end' | 'none'): Record<1 | 2 | 3 | 4, SlidePayload> {
+    this.slideSeq++
     const ds = this.store.config.displays
     const out = {} as Record<1 | 2 | 3 | 4, SlidePayload>
     // Pass 1: primary sources
@@ -324,6 +332,94 @@ export class DisplayManager {
     return out
   }
 
+  public getSlideForDisplay(displayId: number, offscreen = false): SlidePayload | null {
+    if (!Number.isInteger(displayId) || displayId < 1 || displayId > 4) return null
+    const cfg = this.store.config.displays[displayId - 1]
+    const slide = this.latestSlides[displayId as 1 | 2 | 3 | 4]
+    if (!cfg || !slide) return null
+    return offscreen ? this.withBroadcastCanvas(cfg, slide) : slide
+  }
+
+  private clearRevealTimer(displayId: number): void {
+    const t = this.pendingRevealTimers.get(displayId)
+    if (t) {
+      clearTimeout(t)
+      this.pendingRevealTimers.delete(displayId)
+    }
+  }
+
+  private clearOffscreenTimers(displayId: number): void {
+    const inv = this.pendingOffscreenInvalidateTimers.get(displayId)
+    if (inv) {
+      clearTimeout(inv)
+      this.pendingOffscreenInvalidateTimers.delete(displayId)
+    }
+    const png = this.pendingDataPngTimers.get(displayId)
+    if (png) {
+      clearTimeout(png)
+      this.pendingDataPngTimers.delete(displayId)
+    }
+  }
+
+  private revealDisplayWindow(displayId: number): void {
+    const win = this.displayWindows.get(displayId)
+    const cfg = this.store.config.displays[displayId - 1]
+    const target = this.displayWindowTargets.get(displayId)
+    if (!win || win.isDestroyed() || !cfg || !target) return
+    if (this.revealedDisplayIds.has(displayId)) return
+    if (!this.isDisplaySourceVisible(cfg)) return
+    this.clearRevealTimer(displayId)
+    this.revealedDisplayIds.add(displayId)
+    // Borderless exact-bounds topmost window avoids Windows DWM fullscreen swapchain black-outs on HDMI extenders
+    win.setBounds(target.bounds)
+    if (target.onPrimary) win.show()
+    else win.showInactive()
+    const actual = win.getBounds()
+    if (
+      actual.x !== target.bounds.x ||
+      actual.y !== target.bounds.y ||
+      actual.width !== target.bounds.width ||
+      actual.height !== target.bounds.height
+    ) {
+      win.setBounds(target.bounds)
+    }
+    win.setAlwaysOnTop(true, 'screen-saver')
+    win.webContents.invalidate()
+  }
+
+  public handleOutputReady(displayId: number, _seq?: number): void {
+    if (!Number.isInteger(displayId) || displayId < 1 || displayId > 4) return
+    this.revealDisplayWindow(displayId)
+  }
+
+  public handleSlidePainted(displayId: number, seq?: number): void {
+    if (!Number.isInteger(displayId) || displayId < 1 || displayId > 4) return
+    const cfg = this.store.config.displays[displayId - 1]
+    const off = this.offscreenWindows.get(displayId)
+    if (!cfg || !off || off.isDestroyed()) return
+    const curSeq = this.latestSlides[displayId as 1 | 2 | 3 | 4]?.seq
+    if (seq !== undefined && curSeq !== undefined && seq < curSeq) return
+    const inv = this.pendingOffscreenInvalidateTimers.get(displayId)
+    if (inv) {
+      clearTimeout(inv)
+      this.pendingOffscreenInvalidateTimers.delete(displayId)
+    }
+    off.webContents.invalidate()
+    if (cfg.dataEnabled && !cfg.ndiEnabled) {
+      const prevPng = this.pendingDataPngTimers.get(displayId)
+      if (prevPng) clearTimeout(prevPng)
+      const timer = setTimeout(() => {
+        this.pendingDataPngTimers.delete(displayId)
+        if (!off.isDestroyed()) {
+          off.webContents.capturePage().then((img) => {
+            try { writeDataPng(cfg.dataFolder || this.store.dataOutputDir, cfg.id, img.toPNG()) } catch {}
+          }).catch(() => {})
+        }
+      }, 40)
+      this.pendingDataPngTimers.set(displayId, timer)
+    }
+  }
+
   public pushUpdate(stage: 'start' | 'advance' | 'end' | 'none' = 'advance'): void {
     this.latestSlides = this.buildAllSlides(stage)
     this.latestPreviewSlide = this.buildPreviewSlide(1)
@@ -331,21 +427,27 @@ export class DisplayManager {
       const slide = this.latestSlides[disp.id]
       const broadcastSlide = this.withBroadcastCanvas(disp, slide)
       const win = this.displayWindows.get(disp.id)
-      if (win && !win.isDestroyed()) win.webContents.send('slide:update', slide)
+      if (win && !win.isDestroyed() && !win.webContents.isLoading()) {
+        win.webContents.send('slide:update', slide)
+      }
       const off = this.offscreenWindows.get(disp.id)
-      if (off && !off.isDestroyed()) {
+      if (off && !off.isDestroyed() && !off.webContents.isLoading()) {
         off.webContents.send('slide:update', broadcastSlide)
-        // Force an immediate compositor paint on static slides so NDI/Data receivers get updates right away
-        off.webContents.invalidate()
-        if (disp.dataEnabled && !disp.ndiEnabled) {
-          setTimeout(() => {
-            if (!off.isDestroyed()) {
+        // Primary invalidate runs from handleSlidePainted() once React renders & fits the verse;
+        // keep a 150ms safety fallback so static/delayed paints still flush to NDI/Data outputs.
+        this.clearOffscreenTimers(disp.id)
+        const invTimer = setTimeout(() => {
+          this.pendingOffscreenInvalidateTimers.delete(disp.id)
+          if (!off.isDestroyed()) {
+            off.webContents.invalidate()
+            if (disp.dataEnabled && !disp.ndiEnabled) {
               off.webContents.capturePage().then((img) => {
                 try { writeDataPng(disp.dataFolder || this.store.dataOutputDir, disp.id, img.toPNG()) } catch {}
               }).catch(() => {})
             }
-          }, 120)
-        }
+          }
+        }, 150)
+        this.pendingOffscreenInvalidateTimers.set(disp.id, invTimer)
       }
       if (disp.obsEnabled) this.obs.broadcast(broadcastSlide)
       if (disp.dataEnabled) {
@@ -405,8 +507,8 @@ export class DisplayManager {
     if (this.store.config.copyright.duration > 0) {
       this.showCopyrightUntil = Date.now() + this.store.config.copyright.duration * 1000
     }
-    if (!wasVisible) this.syncDisplayOutputs()
     this.pushUpdate(wasVisible ? 'advance' : 'start')
+    if (!wasVisible) this.syncDisplayOutputs()
   }
 
   public toggleShowFreeze(): void {
@@ -449,8 +551,8 @@ export class DisplayManager {
     if (this.store.config.copyright.duration > 0) {
       this.showCopyrightUntil = Date.now() + this.store.config.copyright.duration * 1000
     }
-    if (!wasVisible) this.syncDisplayOutputs()
     this.pushUpdate(wasVisible ? 'advance' : 'start')
+    if (!wasVisible) this.syncDisplayOutputs()
   }
 
   public hideLive(): void {
@@ -530,6 +632,9 @@ export class DisplayManager {
     const w = this.displayWindows.get(displayId)
     this.displayWindows.delete(displayId)
     this.displayOpacityCache.delete(displayId)
+    this.displayWindowTargets.delete(displayId)
+    this.revealedDisplayIds.delete(displayId)
+    this.clearRevealTimer(displayId)
     if (w && !w.isDestroyed()) w.close()
     const nextDisplays = this.store.config.displays.map((d) =>
       d.id === displayId ? { ...d, winEnabled: false } : d
@@ -579,12 +684,18 @@ export class DisplayManager {
         win.webContents.once('did-finish-load', () => resolve())
       })
       if (process.env.ELECTRON_RENDERER_URL) {
-        void win.loadURL(`${process.env.ELECTRON_RENDERER_URL}/output.html?display=${displayId}`)
+        void win.loadURL(`${process.env.ELECTRON_RENDERER_URL}/output.html?display=${displayId}&offscreen=1&capture=1`)
       } else {
-        void win.loadFile(path.join(__dirname, '../renderer/output.html'), { query: { display: String(displayId) } })
+        void win.loadFile(path.join(__dirname, '../renderer/output.html'), { query: { display: String(displayId), offscreen: '1', capture: '1' } })
       }
       await loaded
-      win.webContents.send('slide:update', { ...slide, visible: true, transitionEffect: 'None', transitionDuration: 0 })
+      win.webContents.send('slide:update', {
+        ...slide,
+        visible: true,
+        transitionEffect: 'None',
+        transitionDuration: 0,
+        seq: Number.MAX_SAFE_INTEGER
+      })
       // Wait for fonts + decoded images + two animation frames
       await win.webContents.executeJavaScript(`(async () => {
         if (document.fonts && document.fonts.ready) await document.fonts.ready;
@@ -627,6 +738,9 @@ export class DisplayManager {
     const w = this.displayWindows.get(displayId)
     this.displayWindows.delete(displayId)
     this.displayOpacityCache.delete(displayId)
+    this.displayWindowTargets.delete(displayId)
+    this.revealedDisplayIds.delete(displayId)
+    this.clearRevealTimer(displayId)
     if (w && !w.isDestroyed()) w.close()
   }
 
@@ -668,23 +782,21 @@ export class DisplayManager {
         const onPrimary = target.id === primaryId
         const bounds = this.computeDisplayBounds(cfg, target.bounds, Boolean(theme.isLowerThird))
         const prevTrans = this.displayOpacityCache.get(cfg.id)
+        this.displayWindowTargets.set(cfg.id, { bounds, onPrimary })
         if (!existing || existing.isDestroyed() || prevTrans !== useTransparent) {
           if (existing) {
-            this.displayWindows.delete(cfg.id)
-            this.displayOpacityCache.delete(cfg.id)
-            if (!existing.isDestroyed()) existing.close()
+            this.closeDisplayWindowSilently(cfg.id)
+            this.displayWindowTargets.set(cfg.id, { bounds, onPrimary })
           }
-          const w = this.createOutputWindow(cfg, bounds, false, useTransparent, isFullscreen, onPrimary)
+          const w = this.createOutputWindow(cfg, bounds, false, useTransparent, isFullscreen, onPrimary, theme)
           this.displayWindows.set(cfg.id, w)
           this.displayOpacityCache.set(cfg.id, useTransparent)
-        } else {
-          existing.setFullScreen(false)
+        } else if (this.revealedDisplayIds.has(cfg.id)) {
           existing.setBounds(bounds)
           const actual = existing.getBounds()
           if (actual.width !== bounds.width || actual.height !== bounds.height || actual.x !== bounds.x || actual.y !== bounds.y) {
             existing.setBounds(bounds)
           }
-          if (isFullscreen && !useTransparent) existing.setFullScreen(true)
           existing.setAlwaysOnTop(true, 'screen-saver')
         }
       } else if (existing) {
@@ -704,7 +816,7 @@ export class DisplayManager {
         if (!off || off.isDestroyed()) {
           // Keep offscreen windows permanently transparent (matches v1.1.6 stability: no destroy/recreate churn on theme switch,
           // no black startup/hidden frames; opaque Video/Picture/Animation themes still send BGRX via effectiveAlpha=false!)
-          const w = this.createOutputWindow(cfg, { x: 0, y: 0, width: offW, height: offH }, true, true, false, false)
+          const w = this.createOutputWindow(cfg, { x: 0, y: 0, width: offW, height: offH }, true, true, false, false, theme)
           w.webContents.setFrameRate(offFps)
           this.offscreenWindows.set(cfg.id, w)
         } else {
@@ -712,6 +824,7 @@ export class DisplayManager {
           off.webContents.setFrameRate(offFps)
         }
       } else if (off) {
+        this.clearOffscreenTimers(cfg.id)
         if (!off.isDestroyed()) off.close()
         this.offscreenWindows.delete(cfg.id)
         this.lastNdiPaintAt.delete(cfg.id)
@@ -747,8 +860,9 @@ export class DisplayManager {
     bounds: { x: number; y: number; width: number; height: number },
     offscreen: boolean,
     transparent: boolean,
-    fullscreen: boolean,
-    onPrimary: boolean
+    _fullscreen: boolean,
+    onPrimary: boolean,
+    theme?: ThemeConfig
   ): BrowserWindow {
     const winIcon = !offscreen
       ? [
@@ -757,18 +871,28 @@ export class DisplayManager {
           path.join(process.cwd(), 'resources', 'icons', 'icon.ico')
         ].find((p) => p && fs.existsSync(p))
       : undefined
+    const bgHex = transparent
+      ? '#00000000'
+      : theme?.background === 'Color'
+        ? argbToOpaqueHex(theme.bgColor, '#000000')
+        : '#000000'
     const win = new BrowserWindow({
       ...bounds,
       icon: winIcon,
       show: false,
       frame: false,
       transparent,
-      backgroundColor: transparent ? '#00000000' : '#000000',
+      backgroundColor: bgHex,
       alwaysOnTop: !offscreen,
       skipTaskbar: !onPrimary,
       hasShadow: false,
       useContentSize: true,
       enableLargerThanScreen: true,
+      resizable: false,
+      movable: false,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
       fullscreen: false,
       webPreferences: {
         preload: path.join(__dirname, '../preload/output.js'),
@@ -799,6 +923,9 @@ export class DisplayManager {
         if (this.displayWindows.get(cfg.id) === win) {
           this.displayWindows.delete(cfg.id)
           this.displayOpacityCache.delete(cfg.id)
+          this.displayWindowTargets.delete(cfg.id)
+          this.revealedDisplayIds.delete(cfg.id)
+          this.clearRevealTimer(cfg.id)
           if (this.isShuttingDown) return
           const cur = this.store.config.displays[cfg.id - 1]
           if (cur.winEnabled) {
@@ -813,10 +940,12 @@ export class DisplayManager {
       })
     }
     if (process.env.ELECTRON_RENDERER_URL) {
-      void win.loadURL(`${process.env.ELECTRON_RENDERER_URL}/output.html?display=${cfg.id}&onPrimary=${onPrimary ? 1 : 0}`)
+      void win.loadURL(
+        `${process.env.ELECTRON_RENDERER_URL}/output.html?display=${cfg.id}&onPrimary=${onPrimary ? 1 : 0}&offscreen=${offscreen ? 1 : 0}`
+      )
     } else {
       void win.loadFile(path.join(__dirname, '../renderer/output.html'), {
-        query: { display: String(cfg.id), onPrimary: onPrimary ? '1' : '0' }
+        query: { display: String(cfg.id), onPrimary: onPrimary ? '1' : '0', offscreen: offscreen ? '1' : '0' }
       })
     }
     win.webContents.once('did-finish-load', () => {
@@ -828,15 +957,16 @@ export class DisplayManager {
         win.setContentSize(bounds.width, bounds.height)
         win.webContents.invalidate()
       } else {
-        // Apply bounds and show BEFORE entering fullscreen to avoid Windows DWM black-screen HWND bug on secondary/mixed-DPI displays
-        win.setBounds(bounds)
-        if (onPrimary) win.show()
-        else win.showInactive()
-        if (fullscreen && !transparent) {
-          win.setFullScreen(true)
-        }
-        win.setAlwaysOnTop(true, 'screen-saver')
-        win.webContents.invalidate()
+        // Wait for OutputApp's display:outputReady ACK (fonts + 2× rAF) so no blank/black window flashes;
+        // arm a 400ms safety fallback so a slow renderer can never stay permanently hidden.
+        this.clearRevealTimer(cfg.id)
+        const timer = setTimeout(() => {
+          this.pendingRevealTimers.delete(cfg.id)
+          if (this.displayWindows.get(cfg.id) === win) {
+            this.revealDisplayWindow(cfg.id)
+          }
+        }, 400)
+        this.pendingRevealTimers.set(cfg.id, timer)
       }
     })
     if (offscreen) {
@@ -1047,9 +1177,14 @@ export class DisplayManager {
     screen.removeListener('display-metrics-changed', this.screenListener)
     const displayWins = [...this.displayWindows.values()]
     const offscreenWins = [...this.offscreenWindows.values()]
+    for (const id of [...this.pendingRevealTimers.keys()]) this.clearRevealTimer(id)
+    for (const id of [...this.pendingOffscreenInvalidateTimers.keys()]) this.clearOffscreenTimers(id)
+    for (const id of [...this.pendingDataPngTimers.keys()]) this.clearOffscreenTimers(id)
     this.displayWindows.clear()
     this.offscreenWindows.clear()
     this.displayOpacityCache.clear()
+    this.displayWindowTargets.clear()
+    this.revealedDisplayIds.clear()
     for (const w of displayWins) {
       if (!w.isDestroyed()) w.close()
     }

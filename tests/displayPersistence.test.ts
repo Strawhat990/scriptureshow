@@ -46,6 +46,7 @@ const mockState = vi.hoisted(() => {
     invalidate = vi.fn()
     setFrameRate = vi.fn()
     isDestroyed = vi.fn(() => false)
+    isLoading = vi.fn(() => false)
     setWindowOpenHandler = vi.fn()
     capturePage = vi.fn(async () => ({ toPNG: () => Buffer.alloc(0), getSize: () => ({ width: 0, height: 0 }), toBitmap: () => Buffer.alloc(0) }))
   }
@@ -389,5 +390,112 @@ describe('DisplayManager — winEnabled persistence across quit & display change
 
     expect(outputWins[0].isDestroyed()).toBe(true)
     expect(saveConfigSpy).not.toHaveBeenCalled()
+  })
+
+  it('keeps newly created physical window hidden until handleOutputReady() and uses borderless topmost bounds without setFullScreen(true)', () => {
+    const cfg = createDefaultConfig()
+    cfg.displays[0].winEnabled = true
+    cfg.displays[0].screenIndex = 1
+    cfg.displays[0].screenId = 2
+    const { dm } = makeHarness(cfg)
+
+    dm.showLive({ book: 43, chapter: 3, verse: 16 })
+    const outputWins = mockState.createdWindows.filter((w) => !(w.options.webPreferences as { offscreen?: boolean })?.offscreen)
+    expect(outputWins).toHaveLength(1)
+    const win = outputWins[0]
+
+    // Even after did-finish-load, wait for renderer's outputReady ACK before showing
+    win.webContents.emit('did-finish-load')
+    expect(win.show).not.toHaveBeenCalled()
+    expect(win.showInactive).not.toHaveBeenCalled()
+    expect(win.setFullScreen).not.toHaveBeenCalled()
+
+    dm.handleOutputReady(1)
+    expect(win.showInactive).toHaveBeenCalledTimes(1)
+    expect(win.setFullScreen).not.toHaveBeenCalled()
+    expect(win.setAlwaysOnTop).toHaveBeenCalledWith(true, 'screen-saver')
+    expect(win.webContents.invalidate).toHaveBeenCalled()
+  })
+
+  it('falls back to revealing physical window after 400ms if handleOutputReady() never arrives, unless hidden first', () => {
+    vi.useFakeTimers()
+    try {
+      const cfg = createDefaultConfig()
+      cfg.displays[0].winEnabled = true
+      cfg.displays[0].screenIndex = 1
+      cfg.displays[0].screenId = 2
+      const { dm } = makeHarness(cfg)
+
+      dm.showLive({ book: 43, chapter: 3, verse: 16 })
+      const win1 = mockState.createdWindows.filter((w) => !(w.options.webPreferences as { offscreen?: boolean })?.offscreen)[0]
+      win1.webContents.emit('did-finish-load')
+      expect(win1.showInactive).not.toHaveBeenCalled()
+
+      vi.advanceTimersByTime(410)
+      expect(win1.showInactive).toHaveBeenCalledTimes(1)
+
+      // If hidden before 400ms fallback fires, window closes and never flashes on screen
+      dm.hideLive()
+      dm.showLive({ book: 43, chapter: 3, verse: 17 })
+      const win2 = mockState.createdWindows.filter((w) => !(w.options.webPreferences as { offscreen?: boolean })?.offscreen)[1]
+      win2.webContents.emit('did-finish-load')
+      dm.hideLive()
+      vi.advanceTimersByTime(500)
+      expect(win2.isDestroyed()).toBe(true)
+      expect(win2.showInactive).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('exposes pull-on-mount slides with monotonic seq and invalidates offscreen windows on handleSlidePainted()', () => {
+    const cfg = createDefaultConfig()
+    cfg.displays[0].winEnabled = true
+    cfg.displays[0].ndiEnabled = true
+    cfg.displays[0].screenIndex = 1
+    cfg.displays[0].screenId = 2
+    const { dm } = makeHarness(cfg)
+
+    dm.showLive({ book: 43, chapter: 3, verse: 16 })
+    const s1 = dm.getSlideForDisplay(1, false)
+    const s1Off = dm.getSlideForDisplay(1, true)
+    expect(s1?.visible).toBe(true)
+    expect(s1?.rawRef).toEqual({ book: 43, chapter: 3, verse: 16 })
+    expect(s1Off?.seq).toBe(s1?.seq)
+
+    dm.showLive({ book: 43, chapter: 3, verse: 17 })
+    const s2 = dm.getSlideForDisplay(1, false)
+    expect((s2?.seq ?? 0) > (s1?.seq ?? 0)).toBe(true)
+
+    const offWin = mockState.createdWindows.find((w) => Boolean((w.options.webPreferences as { offscreen?: boolean })?.offscreen))!
+    offWin.webContents.invalidate.mockClear()
+
+    // Stale seq should be ignored
+    dm.handleSlidePainted(1, s1!.seq)
+    expect(offWin.webContents.invalidate).not.toHaveBeenCalled()
+
+    // Current seq immediately invalidates offscreen window
+    dm.handleSlidePainted(1, s2!.seq)
+    expect(offWin.webContents.invalidate).toHaveBeenCalledTimes(1)
+  })
+
+  it('matches BrowserWindow backgroundColor to opaque Color themes instead of hardcoding black', () => {
+    const cfg = createDefaultConfig()
+    cfg.activeThemeId = 'blue-solid'
+    cfg.displays[0].winEnabled = true
+    cfg.displays[0].screenIndex = 1
+    cfg.displays[0].screenId = 2
+    const { dm, store } = makeHarness(cfg)
+    store.themes.push({
+      ...DEFAULT_THEMES[1],
+      id: 'blue-solid',
+      name: 'Blue Solid',
+      background: 'Color',
+      bgColor: '#FF08142E'
+    })
+
+    dm.showLive({ book: 43, chapter: 3, verse: 16 })
+    const win = mockState.createdWindows.find((w) => !(w.options.webPreferences as { offscreen?: boolean })?.offscreen)!
+    expect(win.options.backgroundColor).toBe('#08142E')
   })
 })

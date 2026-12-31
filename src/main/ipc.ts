@@ -253,6 +253,15 @@ export function registerIpc(deps: IpcDeps): void {
     display.closeDisplayWindow(displayId)
     return true
   })
+  ipcMain.handle('display:getSlide', (_e, displayId: number, offscreen?: boolean) => {
+    return display.getSlideForDisplay(Number(displayId), Boolean(offscreen))
+  })
+  ipcMain.on('display:outputReady', (_e, displayId: number, seq?: number) => {
+    display.handleOutputReady(Number(displayId), seq)
+  })
+  ipcMain.on('display:slidePainted', (_e, displayId: number, seq?: number) => {
+    display.handleSlidePainted(Number(displayId), seq)
+  })
   ipcMain.handle('win:minimize', () => {
     getMainWindow()?.minimize()
     return true

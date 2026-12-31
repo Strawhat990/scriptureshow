@@ -3,6 +3,14 @@ import type { SlidePayload } from '@shared/types'
 
 contextBridge.exposeInMainWorld('outputBridge', {
   closeOutputWindow: (displayId: number) => ipcRenderer.invoke('display:closeOutput', displayId),
+  getInitialSlide: (displayId: number, offscreen?: boolean) =>
+    ipcRenderer.invoke('display:getSlide', displayId, Boolean(offscreen)) as Promise<SlidePayload | null>,
+  notifyOutputReady: (displayId: number, seq?: number) => {
+    ipcRenderer.send('display:outputReady', displayId, seq)
+  },
+  notifySlidePainted: (displayId: number, seq?: number) => {
+    ipcRenderer.send('display:slidePainted', displayId, seq)
+  },
   onSlide: (cb: (s: SlidePayload) => void) => {
     const fn = (_e: unknown, s: SlidePayload) => cb(s)
     ipcRenderer.on('slide:update', fn)
