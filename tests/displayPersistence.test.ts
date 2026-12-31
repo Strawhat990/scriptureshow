@@ -187,6 +187,7 @@ describe('DisplayManager — winEnabled persistence across quit & display change
     cfg.displays[0].screenId = 2
     const { dm, store, saveConfigSpy } = makeHarness(cfg)
 
+    dm.visible = true
     dm.syncDisplayOutputs()
     const outputWins = mockState.createdWindows.filter((w) => !(w.options.webPreferences as { offscreen?: boolean })?.offscreen)
     expect(outputWins).toHaveLength(1)
@@ -205,6 +206,7 @@ describe('DisplayManager — winEnabled persistence across quit & display change
     cfg.displays[0].screenId = 2
     const { dm, store, saveConfigSpy } = makeHarness(cfg)
 
+    dm.visible = true
     dm.syncDisplayOutputs()
     dm.closeAll()
 
@@ -220,6 +222,7 @@ describe('DisplayManager — winEnabled persistence across quit & display change
     cfg.displays[0].screenId = 2
     const { dm, store, saveConfigSpy } = makeHarness(cfg)
 
+    dm.visible = true
     dm.syncDisplayOutputs()
     store.config.activeThemeId = 'lower-third-broadcast'
     dm.syncDisplayOutputs()
@@ -238,6 +241,7 @@ describe('DisplayManager — winEnabled persistence across quit & display change
     cfg.displays[0].screenId = 2
     const { dm, store, saveConfigSpy } = makeHarness(cfg)
 
+    dm.visible = true
     dm.syncDisplayOutputs()
     const outputWins = mockState.createdWindows.filter((w) => !(w.options.webPreferences as { offscreen?: boolean })?.offscreen)
     expect(outputWins).toHaveLength(0)
@@ -252,6 +256,7 @@ describe('DisplayManager — winEnabled persistence across quit & display change
     cfg.displays[0].screenId = 2
     const { dm, store, saveConfigSpy } = makeHarness(cfg)
 
+    dm.visible = true
     dm.syncDisplayOutputs()
     const outputWins = mockState.createdWindows.filter((w) => !(w.options.webPreferences as { offscreen?: boolean })?.offscreen)
     expect(outputWins).toHaveLength(1)
@@ -269,10 +274,120 @@ describe('DisplayManager — winEnabled persistence across quit & display change
     cfg.displays[0].screenId = 2
     const { dm, store, saveConfigSpy } = makeHarness(cfg)
 
+    dm.visible = true
     dm.syncDisplayOutputs()
     dm.closeDisplayWindow(1)
 
     expect(store.config.displays[0].winEnabled).toBe(false)
     expect(saveConfigSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not open a blank output window on startup when visible is false', () => {
+    const cfg = createDefaultConfig()
+    cfg.displays[0].winEnabled = true
+    cfg.displays[0].screenIndex = 1
+    cfg.displays[0].screenId = 2
+    const { dm, store, saveConfigSpy } = makeHarness(cfg)
+
+    dm.syncDisplayOutputs()
+    const outputWins = mockState.createdWindows.filter((w) => !(w.options.webPreferences as { offscreen?: boolean })?.offscreen)
+    expect(outputWins).toHaveLength(0)
+    expect(store.config.displays[0].winEnabled).toBe(true)
+    expect(saveConfigSpy).not.toHaveBeenCalled()
+  })
+
+  it('closes physical output window on hideLive() while preserving winEnabled and keeping offscreen NDI/data alive', () => {
+    const cfg = createDefaultConfig()
+    cfg.displays[0].winEnabled = true
+    cfg.displays[0].dataEnabled = true
+    cfg.displays[0].screenIndex = 1
+    cfg.displays[0].screenId = 2
+    const { dm, store, saveConfigSpy } = makeHarness(cfg)
+
+    dm.showLive({ book: 43, chapter: 3, verse: 16 })
+    const outputWins = mockState.createdWindows.filter((w) => !(w.options.webPreferences as { offscreen?: boolean })?.offscreen)
+    const offscreenWins = mockState.createdWindows.filter((w) => Boolean((w.options.webPreferences as { offscreen?: boolean })?.offscreen))
+    expect(outputWins).toHaveLength(1)
+    expect(offscreenWins).toHaveLength(1)
+    expect(outputWins[0].isDestroyed()).toBe(false)
+
+    dm.hideLive()
+
+    expect(dm.visible).toBe(false)
+    expect(outputWins[0].isDestroyed()).toBe(true)
+    expect(offscreenWins[0].isDestroyed()).toBe(false)
+    expect(store.config.displays[0].winEnabled).toBe(true)
+    expect(saveConfigSpy.mock.calls.filter(([patch]) => patch?.displays)).toHaveLength(0)
+  })
+
+  it('re-opens physical output window on showLive() after hideLive() when winEnabled is true', () => {
+    const cfg = createDefaultConfig()
+    cfg.displays[0].winEnabled = true
+    cfg.displays[0].screenIndex = 1
+    cfg.displays[0].screenId = 2
+    const { dm, store, saveConfigSpy } = makeHarness(cfg)
+
+    dm.showLive({ book: 43, chapter: 3, verse: 16 })
+    dm.hideLive()
+    dm.showLive({ book: 43, chapter: 3, verse: 17 })
+
+    const outputWins = mockState.createdWindows.filter((w) => !(w.options.webPreferences as { offscreen?: boolean })?.offscreen)
+    expect(outputWins).toHaveLength(2)
+    expect(outputWins[0].isDestroyed()).toBe(true)
+    expect(outputWins[1].isDestroyed()).toBe(false)
+    expect(store.config.displays[0].winEnabled).toBe(true)
+    expect(saveConfigSpy.mock.calls.filter(([patch]) => patch?.displays)).toHaveLength(0)
+  })
+
+  it('closes AutoPlay and mirrored physical windows on stopAutoPlay() without closing a live Bible window', () => {
+    const cfg = createDefaultConfig()
+    cfg.displays[0].source = 'Bible'
+    cfg.displays[0].winEnabled = true
+    cfg.displays[0].screenIndex = 1
+    cfg.displays[0].screenId = 2
+    cfg.displays[1].source = 'AutoPlay'
+    cfg.displays[1].winEnabled = true
+    cfg.displays[1].screenIndex = 1
+    cfg.displays[1].screenId = 2
+    cfg.displays[2].source = 'Mirror2'
+    cfg.displays[2].winEnabled = true
+    cfg.displays[2].screenIndex = 1
+    cfg.displays[2].screenId = 2
+    const { dm, store, saveConfigSpy } = makeHarness(cfg)
+    store.verseList = [{ book: 43, chapter: 3, verse: 16 }] as never
+
+    dm.startAutoPlay()
+    const outputWins = mockState.createdWindows.filter((w) => !(w.options.webPreferences as { offscreen?: boolean })?.offscreen)
+    expect(outputWins).toHaveLength(3)
+
+    dm.stopAutoPlay()
+
+    expect(outputWins[0].isDestroyed()).toBe(false)
+    expect(outputWins[1].isDestroyed()).toBe(true)
+    expect(outputWins[2].isDestroyed()).toBe(true)
+    expect(store.config.displays[0].winEnabled).toBe(true)
+    expect(store.config.displays[1].winEnabled).toBe(true)
+    expect(store.config.displays[2].winEnabled).toBe(true)
+    expect(saveConfigSpy).not.toHaveBeenCalled()
+  })
+
+  it('does not flip winEnabled back via closed listener when syncDisplayOutputs closes a disabled window', () => {
+    const cfg = createDefaultConfig()
+    cfg.displays[0].winEnabled = true
+    cfg.displays[0].screenIndex = 1
+    cfg.displays[0].screenId = 2
+    const { dm, store, saveConfigSpy } = makeHarness(cfg)
+
+    dm.visible = true
+    dm.syncDisplayOutputs()
+    const outputWins = mockState.createdWindows.filter((w) => !(w.options.webPreferences as { offscreen?: boolean })?.offscreen)
+    expect(outputWins).toHaveLength(1)
+
+    // Simulate config update disabling display window (without going through closeDisplayWindow)
+    store.config.displays[0].winEnabled = false
+    dm.syncDisplayOutputs()
+
+    expect(outputWins[0].isDestroyed()).toBe(true)
+    expect(saveConfigSpy).not.toHaveBeenCalled()
   })
 })

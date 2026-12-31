@@ -14,6 +14,7 @@ function createStubDisplay(initial: { visible: boolean; frozen: boolean; liveRef
   const addHistory = vi.fn()
   const saveConfig = vi.fn()
   const onManualNav = vi.fn()
+  const syncDisplayOutputs = vi.fn()
   const stub = {
     visible: initial.visible,
     frozen: initial.frozen,
@@ -30,9 +31,10 @@ function createStubDisplay(initial: { visible: boolean; frozen: boolean; liveRef
     },
     pushUpdate,
     addHistory,
-    onManualNav
+    onManualNav,
+    syncDisplayOutputs
   }
-  return { stub, pushUpdate, addHistory, saveConfig, onManualNav }
+  return { stub, pushUpdate, addHistory, saveConfig, onManualNav, syncDisplayOutputs }
 }
 
 describe('DisplayManager.freezeVerse', () => {
@@ -79,7 +81,7 @@ describe('DisplayManager.freezeVerse', () => {
   it('shows and immediately freezes a non-live verse atomically in one push', () => {
     const v4: VerseRef = { book: 22, chapter: 1, verse: 4 }
     const v5: VerseRef = { book: 22, chapter: 1, verse: 5 }
-    const { stub, pushUpdate, addHistory, saveConfig } = createStubDisplay({
+    const { stub, pushUpdate, addHistory, saveConfig, syncDisplayOutputs } = createStubDisplay({
       visible: true,
       frozen: false,
       liveRef: v5,
@@ -96,13 +98,14 @@ describe('DisplayManager.freezeVerse', () => {
     expect(stub.store.config.lastRef).toEqual(v4)
     expect(saveConfig).toHaveBeenCalledTimes(1)
     expect(addHistory).toHaveBeenCalledWith(v4)
+    expect(syncDisplayOutputs).not.toHaveBeenCalled()
     expect(pushUpdate).toHaveBeenCalledTimes(1)
     expect(pushUpdate).toHaveBeenCalledWith('advance')
   })
 
   it('uses start transition when freezing a verse while live output is hidden', () => {
     const v4: VerseRef = { book: 22, chapter: 1, verse: 4 }
-    const { stub, pushUpdate } = createStubDisplay({
+    const { stub, pushUpdate, syncDisplayOutputs } = createStubDisplay({
       visible: false,
       frozen: false,
       liveRef: v4,
@@ -113,6 +116,7 @@ describe('DisplayManager.freezeVerse', () => {
 
     expect(stub.visible).toBe(true)
     expect(stub.frozen).toBe(true)
+    expect(syncDisplayOutputs).toHaveBeenCalledTimes(1)
     expect(pushUpdate).toHaveBeenCalledWith('start')
   })
 

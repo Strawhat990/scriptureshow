@@ -405,6 +405,7 @@ export class DisplayManager {
     if (this.store.config.copyright.duration > 0) {
       this.showCopyrightUntil = Date.now() + this.store.config.copyright.duration * 1000
     }
+    if (!wasVisible) this.syncDisplayOutputs()
     this.pushUpdate(wasVisible ? 'advance' : 'start')
   }
 
@@ -448,15 +449,20 @@ export class DisplayManager {
     if (this.store.config.copyright.duration > 0) {
       this.showCopyrightUntil = Date.now() + this.store.config.copyright.duration * 1000
     }
+    if (!wasVisible) this.syncDisplayOutputs()
     this.pushUpdate(wasVisible ? 'advance' : 'start')
   }
 
   public hideLive(): void {
     this.onManualNav?.()
-    if (this.autoPlayState === 'playing') this.stopAutoPlay()
     this.visible = false
     this.frozen = false
+    if (this.autoPlayState !== 'stopped') {
+      this.stopAutoPlay()
+      return
+    }
     this.pushUpdate('end')
+    this.closeHiddenDisplayWindows()
   }
 
   public setPart(delta: number): void {
@@ -604,6 +610,34 @@ export class DisplayManager {
     this.store.saveSession()
   }
 
+  private isDisplaySourceVisible(disp: DisplayConfig, visited = new Set<number>()): boolean {
+    if (visited.has(disp.id)) return false
+    visited.add(disp.id)
+    if (disp.source === 'None') return false
+    if (disp.source === 'AutoPlay') return this.autoPlayState !== 'stopped'
+    if (disp.source.startsWith('Mirror')) {
+      const mirrorId = Number(disp.source.replace('Mirror', '')) as 1 | 2 | 3 | 4
+      const targetCfg = this.store.config.displays.find((d) => d.id === mirrorId)
+      return targetCfg ? this.isDisplaySourceVisible(targetCfg, visited) : false
+    }
+    return this.visible
+  }
+
+  private closeDisplayWindowSilently(displayId: number): void {
+    const w = this.displayWindows.get(displayId)
+    this.displayWindows.delete(displayId)
+    this.displayOpacityCache.delete(displayId)
+    if (w && !w.isDestroyed()) w.close()
+  }
+
+  private closeHiddenDisplayWindows(): void {
+    for (const cfg of this.store.config.displays) {
+      if (this.displayWindows.has(cfg.id) && !this.isDisplaySourceVisible(cfg)) {
+        this.closeDisplayWindowSilently(cfg.id)
+      }
+    }
+  }
+
   // ── Display & Offscreen NDI Window Management ──────────────────────────────
   public syncDisplayOutputs(): void {
     const displays = screen.getAllDisplays()
@@ -616,7 +650,7 @@ export class DisplayManager {
 
       // Physical Display Window
       const existing = this.displayWindows.get(cfg.id)
-      if (cfg.winEnabled) {
+      if (cfg.winEnabled && this.isDisplaySourceVisible(cfg)) {
         const { display: target } = resolveTargetDisplay(cfg, displays, primaryId)
         if (!target) continue
         const wantsSecondary =
@@ -654,9 +688,7 @@ export class DisplayManager {
           existing.setAlwaysOnTop(true, 'screen-saver')
         }
       } else if (existing) {
-        if (!existing.isDestroyed()) existing.close()
-        this.displayWindows.delete(cfg.id)
-        this.displayOpacityCache.delete(cfg.id)
+        this.closeDisplayWindowSilently(cfg.id)
       }
 
       // Offscreen NDI / PNG capture window (DPI-compensated to exact target canvas size)
@@ -856,11 +888,13 @@ export class DisplayManager {
     const list = this.store.verseList
     if (!list.length) return
     this.clampAutoPlayIndex()
+    const wasStopped = this.autoPlayState === 'stopped'
     this.autoPlayState = 'playing'
     this.autoPlayTickAt = Date.now()
     this.autoPlayProgress = 0
     this.pendingNextIdx = null
     this.showAutoPlayItem(this.autoPlayIndex)
+    if (wasStopped) this.syncDisplayOutputs()
     this.clearAutoPlayTimer()
     this.autoPlayTimer = setInterval(() => this.tickAutoPlay(), 100)
     this.onStateChanged(this.getLiveState())
@@ -888,6 +922,7 @@ export class DisplayManager {
     this.clearAutoPlayTimer()
     this.broadcastAutoPlayProgress(0)
     this.pushUpdate('end')
+    this.closeHiddenDisplayWindows()
   }
 
   public stepAutoPlay(delta: number): void {
